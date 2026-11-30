@@ -9,7 +9,7 @@ tickets & recrutement, modération, alertes, absences, événements, salons voca
 git clone https://github.com/ethatox200/bot-exo.git
 cd bot-exo
 cp .env.example .env          # puis mettre le token : DISCORD_TOKEN=...
-mkdir -p data && sudo chown -R 1000:1000 data
+# (la base est stockée dans le volume Docker "mbc-data", conservé entre les mises à jour)
 docker compose up -d --build
 docker compose logs -f        # doit afficher « Connecté en tant que … »
 ```

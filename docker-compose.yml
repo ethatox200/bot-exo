@@ -1,18 +1,24 @@
-# Lancement :  docker compose up -d --build
+# Lancement :  docker compose up -d --build   (ou "Deploy" dans Dokploy)
 # Logs :       docker compose logs -f
 # Arrêt :      docker compose down
 services:
   mbc-bot:
     build: .
-    container_name: mbc-bot
     restart: unless-stopped        # redémarre tout seul (plantage, reboot du serveur)
-    env_file: .env                 # contient DISCORD_TOKEN=...
+    env_file:
+      - path: .env                 # DISCORD_TOKEN=... (Dokploy : onglet "Environment")
+        required: false
     environment:
       TZ: Europe/Paris
     volumes:
-      - ./data:/app/data           # base de données + sauvegardes, gardées hors du conteneur
+      # Volume nommé : la base de données et les sauvegardes sont CONSERVÉES
+      # entre les déploiements (le code, lui, est re-téléchargé à chaque fois)
+      - mbc-data:/app/data
     logging:
       driver: json-file
       options:
         max-size: 10m
         max-file: "3"
+
+volumes:
+  mbc-data:
