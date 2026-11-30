@@ -7,6 +7,7 @@ import { computeStats } from './stats.js';
 import { soldByPurity, playerLabel } from './report.js';
 import { isAbsent } from './commands/absence.js';
 import { computeHoldings, getWeaponConfig, isFirearm, recentWeaponWithdrawals, weaponKind } from './weapons.js';
+import { logSystem } from './audit.js';
 
 export const ALERT_DEFAULTS = {
   big_withdrawal: 100,      // retrait de drogue >= X = alerte
@@ -262,11 +263,37 @@ async function checkInactivity(client, guildId) {
   if (changed) setSetting(guildId, 'alerts_inactive_done', [...done].slice(-500));
 }
 
+/**
+ * 📦 Vérification humaine : chaque réappro détectée automatiquement est résumée dans le journal
+ * (qui a déposé quoi, quand) pour que le staff confirme ou corrige.
+ * Envoyé une fois la réappro terminée (aucun dépôt depuis 6 min), une seule fois par réappro.
+ */
+async function checkRestockNotices(client, guildId) {
+  const s = getSettings(guildId);
+  const done = new Set(s.restock_notified ?? []);
+  const now = Date.now();
+  const series = computeStats(guildId).restockSeries
+    .filter(r => !done.has(r.key) && now - r.end > 6 * 60_000 && now - r.end < 24 * 3_600_000);
+  if (!series.length) return;
+  const links = getLinks(guildId);
+  for (const r of series) {
+    done.add(r.key);
+    await logSystem(client, guildId, [
+      `📦 **Réappro détectée** : **${fmt(r.total)}x ${r.item}** arrivés dans le coffre`,
+      `🕒 ${time(r.start, 't')} → ${time(r.end, 't')} · ${r.kind === 'groupe' ? 'déposés à plusieurs' : 'déposés par une seule personne'}`,
+      ...r.byPlayer.map(([p, q]) => `└ ${playerLabel(p, links)} : ${fmt(q)}`),
+      '-# Ces dépôts ne comptent PAS dans les ventes. Si une partie était des invendus : `/ajuster ventes` (ou `/corriger` sur le log).',
+    ].join('\n'), 0x3498db).catch(() => {});
+  }
+  setSetting(guildId, 'restock_notified', [...done].slice(-300));
+}
+
 export function startAlertScheduler(client) {
   let ticks = 0;
   const tick = () => {
     for (const guildId of client.guilds.cache.keys()) {
       checkMoney(client, guildId).catch(err => console.error('Alerte argent :', err.message));
+      checkRestockNotices(client, guildId).catch(err => console.error('Résumé réappro :', err.message));
       if (ticks % 12 === 0) checkInactivity(client, guildId).catch(err => console.error('Alerte inactivité :', err.message)); // 1x / heure
     }
     ticks++;

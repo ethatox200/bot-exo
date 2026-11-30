@@ -2,6 +2,7 @@ import { getEvents, getSettings } from './db.js';
 import { classify, drugName } from './parser.js';
 import { getPrices, priceFor } from './prices.js';
 import { getHeists, getHeistPay, HEIST_TYPES } from './heists.js';
+import { getAdjustments, getRestockWindows, inRestockWindow } from './corrections.js';
 
 const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
 
@@ -57,6 +58,7 @@ export function computeStats(guildId, { since, until } = {}) {
       players.set(name, {
         name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
+        adjSold: 0, adjSalary: 0, adjustments: [],  // corrections manuelles (/ajuster)
         ...Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 0])),
       });
     }
@@ -109,6 +111,18 @@ export function computeStats(guildId, { since, until } = {}) {
 
   // Détection automatique des réappros / gros mouvements
   const bulk = new Set();
+  // Réappros détectées automatiquement (pour les résumés envoyés au staff)
+  const restockSeries = new Map();
+  const noteSeries = (series, kind) => {
+    const key = series[0].message_id;
+    if (restockSeries.has(key)) return;
+    const byPlayer = new Map();
+    for (const e of series) byPlayer.set(e.player, (byPlayer.get(e.player) ?? 0) + e.qty);
+    restockSeries.set(key, {
+      key, kind, item: series[0].item, start: series[0].ts, end: series.at(-1).ts,
+      total: series.reduce((t, e) => t + e.qty, 0), byPlayer: [...byPlayer],
+    });
+  };
   const depositGroups = new Map();
   for (const e of drugEvents) {
     if (e.action === 'retrait') {
@@ -125,7 +139,7 @@ export function computeStats(guildId, { since, until } = {}) {
   for (const list of depositGroups.values()) {
     let series = [];
     const flush = () => {
-      if (series.reduce((sum, e) => sum + e.qty, 0) >= s.restock_threshold) series.forEach(e => bulk.add(e.message_id));
+      if (series.reduce((sum, e) => sum + e.qty, 0) >= s.restock_threshold) { series.forEach(e => bulk.add(e.message_id)); noteSeries(series, 'personne'); }
       series = [];
     };
     for (const e of list) {
@@ -133,6 +147,37 @@ export function computeStats(guildId, { since, until } = {}) {
       series.push(e);
     }
     flush();
+  }
+
+  // 📦 Grosse arrivée dans le coffre, TOUS JOUEURS CONFONDUS (réappro faite à plusieurs) :
+  // dépôts d'une même drogue enchaînés sans pause > X min ; si le total >= seuil global → tout est réappro.
+  if (s.restock_global_threshold > 0) {
+    const byDrug = new Map();
+    for (const e of drugEvents) {
+      if (e.action !== 'depot' || e.override === 'normal') continue;
+      if (!byDrug.has(e.item)) byDrug.set(e.item, []);
+      byDrug.get(e.item).push(e);
+    }
+    for (const list of byDrug.values()) {
+      let series = [];
+      const flush = () => {
+        if (series.reduce((sum, e) => sum + e.qty, 0) >= s.restock_global_threshold) { series.forEach(e => bulk.add(e.message_id)); noteSeries(series, 'groupe'); }
+        series = [];
+      };
+      for (const e of list) {
+        if (series.length && e.ts - series.at(-1).ts > windowMs) flush();
+        series.push(e);
+      }
+      flush();
+    }
+  }
+
+  // 📦 Plages de réappro déclarées avec /reappro : tous les dépôts de drogue dedans = réappro
+  const windows = getRestockWindows(guildId);
+  if (windows.length) {
+    for (const e of drugEvents) {
+      if (e.action === 'depot' && e.override !== 'normal' && inRestockWindow(windows, e)) bulk.add(e.message_id);
+    }
   }
 
   // ↔️ Sens inverse : dépôt puis reprise EXACTE (< 2 min) = neutre (posé puis repris, erreur, déplacement).
@@ -214,6 +259,14 @@ export function computeStats(guildId, { since, until } = {}) {
     }
   }
 
+  // ✏️ Corrections manuelles (/ajuster) : ventes en + / −, salaire en + / −
+  for (const a of getAdjustments(guildId, start, until ?? Number.MAX_SAFE_INTEGER)) {
+    const existing = [...players.keys()].find(k => k.toLowerCase() === a.player.toLowerCase());
+    const p = getPlayer(existing ?? a.player);
+    if (a.kind === 'ventes') p.adjSold += a.amount; else p.adjSalary += a.amount;
+    p.adjustments.push(a);
+  }
+
   // 🏧 / 🏪 Braquages déclarés : +X $ de salaire chacun (rangés sur la ligne du nom RP lié)
   const pay = getHeistPay(guildId);
   for (const h of getHeists(guildId, start, until)) {
@@ -246,7 +299,8 @@ export function computeStats(guildId, { since, until } = {}) {
         }
       }
     }
-    p.salary = p.totalSold * s.salary_per_unit + p.heistPay;
+    p.totalSold += p.adjSold; // ventes corrigées à la main
+    p.salary = p.totalSold * s.salary_per_unit + p.heistPay + p.adjSalary;
     // Les prix sont aléatoires : on ne signale que les cas flagrants,
     // quand l'argent ramené est sous X % du minimum possible (défaut 50 %).
     p.suspicious = p.expectedMin > 0 && p.cashIn < p.expectedMin * (s.money_check_percent / 100);
@@ -256,6 +310,7 @@ export function computeStats(guildId, { since, until } = {}) {
   return {
     settings: s,
     eventCount: events.length,
+    restockSeries: [...restockSeries.values()],
     players: [...players.values()].sort((a, b) => b.salary - a.salary || b.totalSold - a.totalSold || b.cashIn - a.cashIn),
   };
 }

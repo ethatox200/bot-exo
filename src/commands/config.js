@@ -19,6 +19,7 @@ export default {
       .setDescription('Règle la détection des réappros')
       .addIntegerOption(o => o.setName('max_par_personne').setDescription('Ce qu\'une personne peut porter (ex: 70)').setMinValue(1))
       .addIntegerOption(o => o.setName('seuil_reappro').setDescription('Quantité à partir de laquelle c\'est une réappro (ex: 100)').setMinValue(1))
+      .addIntegerOption(o => o.setName('seuil_global').setDescription('Total déposé par TOUT LE MONDE (même drogue, sans pause) = réappro (ex: 500, 0 = off)').setMinValue(0))
       .addIntegerOption(o => o.setName('fenetre_minutes').setDescription('Regroupe les dépôts faits à moins de X min (ex: 10)').setMinValue(1)))
     .addSubcommand(sc => sc
       .setName('salaire')
@@ -115,7 +116,7 @@ export default {
     }
 
     if (sub === 'seuils') {
-      const map = { max_par_personne: 'max_carry', seuil_reappro: 'restock_threshold', fenetre_minutes: 'restock_window_min' };
+      const map = { max_par_personne: 'max_carry', seuil_reappro: 'restock_threshold', seuil_global: 'restock_global_threshold', fenetre_minutes: 'restock_window_min' };
       let changed = 0;
       for (const [opt, key] of Object.entries(map)) {
         const v = interaction.options.getInteger(opt);
@@ -133,7 +134,7 @@ export default {
         `• Rôle de gestion : ${s.manager_role ? `<@&${s.manager_role}>` : 'admins seulement'}`,
         `• Salon des logs : ${s.log_channel ? `<#${s.log_channel}>` : '❌ non défini (`/config salon`)'}`,
         `• Max par personne : **${s.max_carry}**`,
-        `• Seuil réappro : **${s.restock_threshold}** (en un dépôt ou cumulé sur **${s.restock_window_min} min**)`,
+        `• Réappro : **${s.restock_threshold}** déposés par une personne, ou **${s.restock_global_threshold}** par tout le monde (même drogue, pauses < **${s.restock_window_min} min**)`,
         `• Salaire : **${s.salary_per_unit} $** par drogue vendue`,
         `• Clôture auto : ${s.weekly.enabled
           ? `chaque **${DAYS[s.weekly.day]} à ${s.weekly.hour}h** (prochaine : ${time(nextBoundary(s.weekly.day, s.weekly.hour))}) — bilan posté dans le salon du tableau`
