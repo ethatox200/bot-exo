@@ -235,7 +235,7 @@ export default {
     }
 
     // Commandes à utiliser DANS un ticket
-    const ticket = getTicket(interaction.channelId);
+    const ticket = getTicket(interaction.channel ?? interaction.channelId);
     if (!ticket) return interaction.reply({ content: '❌ Cette commande s\'utilise dans un salon de ticket.', ...EPHEMERAL });
 
     if (sub === 'renommer') return renameTicket(interaction, interaction.options.getString('nom'));

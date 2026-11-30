@@ -53,7 +53,26 @@ export const TICKET_TYPES = {
 };
 
 // ─── Base de données ────────────────────────────────────────────────────────────
-const getTicket = (channelId) => db.prepare('SELECT * FROM tickets WHERE channel_id = ? AND closed_at IS NULL').get(channelId);
+const getTicketRow = (channelId) => db.prepare('SELECT * FROM tickets WHERE channel_id = ? AND closed_at IS NULL').get(channelId);
+
+/**
+ * Ticket du salon. Si le bot ne le connaît pas (base perdue / restaurée), il le RECONNAÎT
+ * grâce à la description du salon : "Ticket Support #0004 · ouvert par pseudo (123456789)"
+ * et le réenregistre automatiquement.
+ */
+function getTicket(channelOrId) {
+  const channelId = typeof channelOrId === 'string' ? channelOrId : channelOrId?.id;
+  const known = getTicketRow(channelId);
+  if (known || typeof channelOrId === 'string') return known;
+  const m = channelOrId?.topic?.match(/^Ticket (.+?) #(\d+) · ouvert par .+ \((\d{15,})\)$/);
+  if (!m) return undefined;
+  const type = Object.entries(TICKET_TYPES).find(([, t]) => t.label === m[1])?.[0];
+  if (!type) return undefined;
+  db.prepare(`INSERT OR IGNORE INTO tickets (channel_id, guild_id, number, type, opener_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`).run(channelId, channelOrId.guildId, Number(m[2]), type, m[3], channelOrId.createdTimestamp ?? Date.now());
+  console.log(`🎫 Ticket #${m[2]} reconnu depuis la description du salon et réenregistré`);
+  return getTicketRow(channelId);
+}
 const openTicketOf = (guildId, userId, type) => db.prepare(
   'SELECT * FROM tickets WHERE guild_id = ? AND opener_id = ? AND type = ? AND closed_at IS NULL',
 ).get(guildId, userId, type);
@@ -258,7 +277,7 @@ export async function handleTicketInteraction(interaction) {
 
 // ─── Renommer un ticket ─────────────────────────────────────────────────────────
 async function onRenameButton(interaction) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
   if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) {
     return interaction.reply({ content: '⛔ Seul le staff peut renommer un ticket.', ...EPHEMERAL });
@@ -272,7 +291,7 @@ async function onRenameButton(interaction) {
 
 /** Renomme le salon du ticket en gardant le numéro : "0004-<nouveau nom>". */
 export async function renameTicket(interaction, rawName) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
   if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) {
     return interaction.reply({ content: '⛔ Seul le staff peut renommer un ticket.', ...EPHEMERAL });
@@ -301,7 +320,7 @@ export async function renameTicket(interaction, rawName) {
 
 // ─── Recrutement : accepter / refuser ───────────────────────────────────────────
 function checkRecruitDecision(interaction) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket || ticket.type !== 'recrutement') return { error: '❌ Ce n\'est pas un ticket de recrutement ouvert.' };
   if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) return { error: '⛔ Seuls les recruteurs peuvent décider.' };
   return { ticket };
@@ -468,7 +487,7 @@ async function onFormSubmit(interaction, type) {
 }
 
 async function onClaim(interaction) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
   if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) {
     return interaction.reply({ content: '⛔ Seul le staff peut prendre en charge un ticket.', ...EPHEMERAL });
@@ -483,7 +502,7 @@ async function onClaim(interaction) {
 }
 
 async function onClose(interaction) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
   if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type) && interaction.user.id !== ticket.opener_id) {
     return interaction.reply({ content: '⛔ Tu ne peux pas fermer ce ticket.', ...EPHEMERAL });
@@ -498,7 +517,7 @@ async function onClose(interaction) {
 }
 
 async function onConfirmClose(interaction) {
-  const ticket = getTicket(interaction.channelId);
+  const ticket = getTicket(interaction.channel ?? interaction.channelId);
   if (!ticket) return interaction.update({ content: '❌ Ce ticket est déjà fermé.', components: [] });
   await interaction.update({ content: '🔒 Fermeture en cours…', components: [] });
   await closeTicket(interaction.channel, ticket, interaction.user);
