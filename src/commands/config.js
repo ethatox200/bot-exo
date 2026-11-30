@@ -19,7 +19,7 @@ export default {
       .setDescription('Règle la détection des réappros')
       .addIntegerOption(o => o.setName('max_par_personne').setDescription('Ce qu\'une personne peut porter (ex: 70)').setMinValue(1))
       .addIntegerOption(o => o.setName('seuil_reappro').setDescription('Quantité à partir de laquelle c\'est une réappro (ex: 100)').setMinValue(1))
-      .addIntegerOption(o => o.setName('seuil_global').setDescription('Total déposé par TOUT LE MONDE (même drogue, sans pause) = réappro (ex: 500, 0 = off)').setMinValue(0))
+      .addIntegerOption(o => o.setName('seuil_global').setDescription('Total déposé par TOUT LE MONDE (même drogue, sans pause) = réappro (ex: 300, 0 = off)').setMinValue(0))
       .addIntegerOption(o => o.setName('fenetre_minutes').setDescription('Regroupe les dépôts faits à moins de X min (ex: 10)').setMinValue(1)))
     .addSubcommand(sc => sc
       .setName('salaire')

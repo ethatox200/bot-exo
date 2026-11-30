@@ -79,7 +79,7 @@ const DEFAULTS = {
   period_start: 0,
   max_carry: 70,            // ce qu'une personne peut porter sur elle (indicatif)
   restock_threshold: 300,   // dépôts cumulés >= X sur la fenêtre = réappro (max 70 par dépôt en jeu)
-  restock_global_threshold: 500, // grosse arrivée TOUS JOUEURS CONFONDUS (même drogue, sans pause) = réappro
+  restock_global_threshold: 300, // grosse arrivée TOUS JOUEURS CONFONDUS (même drogue, sans pause) = réappro
   restock_window_min: 5,    // fenêtre (minutes) dans laquelle les dépôts sont additionnés
   salary_per_unit: 10,      // salaire ($) par drogue vendue
   dashboard: null,          // { channelId, messageId } du tableau de bord auto
