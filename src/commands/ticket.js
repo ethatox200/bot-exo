@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, ChannelType, PermissionFlagsBits as P, AttachmentBuilder } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
-import { buildPanel, getTicket, closeTicket, rolesFor, categoryFor, TICKET_TYPES, PANELS, trackRecruitmentPanel } from '../tickets.js';
+import { buildPanel, getTicket, closeTicket, renameTicket, rolesFor, categoryFor, TICKET_TYPES, PANELS, trackRecruitmentPanel } from '../tickets.js';
 import { EPHEMERAL, resolvePostChannel } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
@@ -111,6 +111,8 @@ export default {
       .setName('retirer')
       .setDescription('Retire un membre de ce ticket')
       .addUserOption(o => o.setName('membre').setDescription('Membre à retirer').setRequired(true)))
+    .addSubcommand(sc => sc.setName('renommer').setDescription('Renomme ce ticket (le numéro est gardé)')
+      .addStringOption(o => o.setName('nom').setDescription('Nouveau nom, ex : jude-accepte').setRequired(true).setMaxLength(80)))
     .addSubcommand(sc => sc.setName('fermer').setDescription('Ferme ce ticket (transcript + suppression)')),
 
   async execute(interaction) {
@@ -235,6 +237,8 @@ export default {
     // Commandes à utiliser DANS un ticket
     const ticket = getTicket(interaction.channelId);
     if (!ticket) return interaction.reply({ content: '❌ Cette commande s\'utilise dans un salon de ticket.', ...EPHEMERAL });
+
+    if (sub === 'renommer') return renameTicket(interaction, interaction.options.getString('nom'));
 
     if (sub === 'fermer') {
       await interaction.reply({ content: '🔒 Fermeture en cours…', ...EPHEMERAL });

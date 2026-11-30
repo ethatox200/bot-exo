@@ -28,6 +28,7 @@ const SECTIONS = [
       'Boutons dans le ticket : 🙋 Prendre en charge · 🔒 Fermer · ✅ Accepter / ❌ Refuser (recrutement)',
       '`/ticket ajouter` · `/ticket retirer` — ajouter / retirer un membre du ticket',
       '`/ticket fermer` — fermer le ticket (transcript envoyé)',
+      '`/ticket renommer` ou bouton ✏️ — renommer le ticket (le numéro est gardé)',
     ],
   },
   {

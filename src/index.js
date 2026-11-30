@@ -135,7 +135,7 @@ function hasAccess(interaction) {
 
   // Le staff des tickets peut utiliser /ticket ajouter|retirer|fermer dans les tickets
   const ticketSub = interaction.commandName === 'ticket' && interaction.options.getSubcommand(false);
-  if (['ajouter', 'retirer', 'fermer'].includes(ticketSub)) {
+  if (['ajouter', 'retirer', 'fermer', 'renommer'].includes(ticketSub)) {
     const ticket = getTicket(interaction.channelId);
     if (ticket && isTicketStaff(interaction.member, interaction.guildId, ticket.type)) return true;
   }

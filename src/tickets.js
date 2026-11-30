@@ -227,6 +227,7 @@ function ticketButtons({ claimedBy, type } = {}) {
     new ButtonBuilder().setCustomId('ticket:claim').setStyle(ButtonStyle.Secondary)
       .setEmoji('🙋').setLabel(claimedBy ? `Pris en charge par ${claimedBy}`.slice(0, 80) : 'Prendre en charge')
       .setDisabled(!!claimedBy),
+    new ButtonBuilder().setCustomId('ticket:rename').setStyle(ButtonStyle.Secondary).setEmoji('✏️').setLabel('Renommer'),
     new ButtonBuilder().setCustomId('ticket:close').setStyle(ButtonStyle.Danger).setEmoji('🔒').setLabel('Fermer'),
   )];
   if (type === 'recrutement') {
@@ -249,6 +250,53 @@ export async function handleTicketInteraction(interaction) {
   if (action === 'accept') return onAccept(interaction);
   if (action === 'refuse') return onRefuse(interaction);
   if (action === 'refuseform') return onRefuseForm(interaction);
+  if (action === 'rename') return onRenameButton(interaction);
+  if (action === 'renameform') {
+    return renameTicket(interaction, interaction.fields.getTextInputValue('name'));
+  }
+}
+
+// ─── Renommer un ticket ─────────────────────────────────────────────────────────
+async function onRenameButton(interaction) {
+  const ticket = getTicket(interaction.channelId);
+  if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
+  if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) {
+    return interaction.reply({ content: '⛔ Seul le staff peut renommer un ticket.', ...EPHEMERAL });
+  }
+  return interaction.showModal(new ModalBuilder().setCustomId('ticket:renameform').setTitle('✏️ Renommer le ticket')
+    .addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('name').setLabel('Nouveau nom (le numéro est gardé)')
+        .setStyle(SHORT).setMaxLength(80).setPlaceholder('ex : jude-accepte, urgent, en-attente-preuves'),
+    )));
+}
+
+/** Renomme le salon du ticket en gardant le numéro : "0004-<nouveau nom>". */
+export async function renameTicket(interaction, rawName) {
+  const ticket = getTicket(interaction.channelId);
+  if (!ticket) return interaction.reply({ content: '❌ Ce ticket n\'existe plus.', ...EPHEMERAL });
+  if (!isTicketStaff(interaction.member, interaction.guildId, ticket.type)) {
+    return interaction.reply({ content: '⛔ Seul le staff peut renommer un ticket.', ...EPHEMERAL });
+  }
+  // On garde les emojis et les lettres ; Discord met en minuscules et remplace les espaces par des tirets
+  const clean = rawName.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^\p{L}\p{N}\p{Extended_Pictographic}_-]/gu, '')
+    .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  if (!clean) return interaction.reply({ content: '❌ Nom invalide.', ...EPHEMERAL });
+  const name = `${pad(ticket.number)}-${clean}`;
+
+  await interaction.deferReply(EPHEMERAL);
+  // Discord limite à 2 renommages par 10 min et par salon : on n'attend pas indéfiniment
+  const result = await Promise.race([
+    interaction.channel.setName(name, `Renommé par ${interaction.user.tag}`).then(() => 'ok', () => 'erreur'),
+    new Promise(r => setTimeout(() => r('attente'), 5000)),
+  ]);
+  if (result === 'ok') {
+    await interaction.channel.send({ content: `✏️ Ticket renommé en **${name}** par <@${interaction.user.id}>.`, allowedMentions: { parse: [] } }).catch(() => {});
+    return interaction.editReply(`✅ Ticket renommé : **${name}**`);
+  }
+  if (result === 'attente') {
+    return interaction.editReply(`⏳ Discord limite les renommages à **2 toutes les 10 minutes** par salon. Le nom **${name}** s'appliquera dès que possible.`);
+  }
+  return interaction.editReply('❌ Impossible de renommer ce salon (permissions du bot ?).');
 }
 
 // ─── Recrutement : accepter / refuser ───────────────────────────────────────────
