@@ -86,7 +86,7 @@ function isExempt(message, cfg) {
 }
 
 /** Vérifie un message. Retourne true s'il a été sanctionné. */
-export async function automodCheck(message) {
+export async function automodCheck(message, { fromEdit = false } = {}) {
   if (!message.guildId) return false;
   const cfg = getAutomod(message.guildId);
   if (!cfg.enabled || isExempt(message, cfg)) return false;
@@ -101,7 +101,7 @@ export async function automodCheck(message) {
   if (!reason && cfg.links && LINK_RE.test(text)) reason = 'Les liens sont interdits';
   if (!reason && cfg.mentions && message.mentions.users.size + message.mentions.roles.size >= 5) reason = 'Mentions de masse';
 
-  if (!reason && cfg.spam) {
+  if (!reason && cfg.spam && !fromEdit) { // une modification n'est pas un nouveau message
     const now = Date.now();
     const list = (recent.get(message.author.id) ?? []).filter(t => now - t < 5000);
     list.push(now);

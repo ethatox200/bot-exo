@@ -329,9 +329,18 @@ function checkRecruitDecision(interaction) {
   return { ticket };
 }
 
+/**
+ * Réserve la fermeture d'un ticket de façon atomique : un seul clic gagne
+ * (double-clic, deux recruteurs en même temps → la décision n'est appliquée qu'une fois).
+ */
+export function claimClose(channelId) {
+  return db.prepare('UPDATE tickets SET closed_at = ? WHERE channel_id = ? AND closed_at IS NULL').run(Date.now(), channelId).changes > 0;
+}
+
 async function onAccept(interaction) {
   const { ticket, error } = checkRecruitDecision(interaction);
   if (error) return interaction.reply({ content: error, ...EPHEMERAL });
+  if (!claimClose(ticket.channel_id)) return interaction.reply({ content: '⏳ Une décision est déjà en cours pour ce ticket.', ...EPHEMERAL });
   await interaction.deferReply();
 
   const { guild } = interaction;
@@ -386,6 +395,7 @@ async function onRefuse(interaction) {
 async function onRefuseForm(interaction) {
   const { ticket, error } = checkRecruitDecision(interaction);
   if (error) return interaction.reply({ content: error, ...EPHEMERAL });
+  if (!claimClose(ticket.channel_id)) return interaction.reply({ content: '⏳ Une décision est déjà en cours pour ce ticket.', ...EPHEMERAL });
   const reason = interaction.fields.getTextInputValue('raison')?.trim();
   await interaction.deferReply();
 
@@ -522,7 +532,7 @@ async function onClose(interaction) {
 
 async function onConfirmClose(interaction) {
   const ticket = getTicket(interaction.channel ?? interaction.channelId);
-  if (!ticket) return interaction.update({ content: '❌ Ce ticket est déjà fermé.', components: [] });
+  if (!ticket || !claimClose(ticket.channel_id)) return interaction.update({ content: '❌ Ce ticket est déjà fermé.', components: [] });
   await interaction.update({ content: '🔒 Fermeture en cours…', components: [] });
   await closeTicket(interaction.channel, ticket, interaction.user);
 }

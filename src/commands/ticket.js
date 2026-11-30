@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, ChannelType, PermissionFlagsBits as P, AttachmentBuilder } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
-import { buildPanel, getTicket, closeTicket, renameTicket, rolesFor, categoryFor, TICKET_TYPES, PANELS, trackRecruitmentPanel } from '../tickets.js';
+import { buildPanel, getTicket, closeTicket, renameTicket, claimClose, rolesFor, categoryFor, TICKET_TYPES, PANELS, trackRecruitmentPanel } from '../tickets.js';
 import { EPHEMERAL, resolvePostChannel } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
@@ -218,9 +218,10 @@ export default {
       if (!channel) return;
       // La bannière est ré-uploadée avec le message (les liens des fichiers de commande expirent)
       const img = interaction.options.getAttachment('banniere');
+      if (img && !img.contentType?.startsWith('image/')) return interaction.reply({ content: '❌ La bannière doit être une image.', ...EPHEMERAL });
+      await interaction.deferReply(EPHEMERAL); // téléchargement + envoi de l'image : peut dépasser 3 s
       let banner = null;
       if (img) {
-        if (!img.contentType?.startsWith('image/')) return interaction.reply({ content: '❌ La bannière doit être une image.', ...EPHEMERAL });
         const buf = Buffer.from(await (await fetch(img.url)).arrayBuffer());
         banner = new AttachmentBuilder(buf, { name: `banniere.${img.name.split('.').pop() || 'png'}` });
       }
@@ -231,7 +232,7 @@ export default {
       }
       const posted = await channel.send(payload);
       if (panel === 'recrutement') trackRecruitmentPanel(gid, posted);
-      return interaction.reply({ content: `✅ Panneau **${PANELS[panel].label}** posté dans ${channel}.`, ...EPHEMERAL });
+      return interaction.editReply(`✅ Panneau **${PANELS[panel].label}** posté dans ${channel}.`);
     }
 
     // Commandes à utiliser DANS un ticket
@@ -241,6 +242,7 @@ export default {
     if (sub === 'renommer') return renameTicket(interaction, interaction.options.getString('nom'));
 
     if (sub === 'fermer') {
+      if (!claimClose(ticket.channel_id)) return interaction.reply({ content: '❌ Ce ticket est déjà en cours de fermeture.', ...EPHEMERAL });
       await interaction.reply({ content: '🔒 Fermeture en cours…', ...EPHEMERAL });
       return closeTicket(interaction.channel, ticket, interaction.user);
     }

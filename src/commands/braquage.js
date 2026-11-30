@@ -206,14 +206,14 @@ export default {
         const v = interaction.options.getInteger(k);
         if (v !== null) { p[k] = v; changed++; }
       }
+      await interaction.deferReply(EPHEMERAL); // mise à jour des messages explicatifs : peut dépasser 3 s
       let updated = 0;
       if (changed) {
         setSetting(gid, 'heist_pay', p);
         updated = await refreshGuides(interaction.client, interaction.guild, p);
       }
-      return interaction.reply({
+      return interaction.editReply({
         content: `💵 **Salaire par action** ${changed ? '(mis à jour, appliqué immédiatement aux salaires de la semaine)' : ''} :\n${Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} ${t.label} : **${money(p[k])}**`).join('\n')}${updated ? `\n-# 📌 ${updated} message(s) explicatif(s) mis à jour automatiquement.` : ''}`,
-        ...EPHEMERAL,
       });
     }
   },

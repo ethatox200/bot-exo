@@ -183,7 +183,7 @@ export async function handleVoiceInteraction(interaction) {
     case 'rename':
       return interaction.showModal(new ModalBuilder().setCustomId('voice:renameform').setTitle('✏️ Renommer le salon')
         .addComponents(new ActionRowBuilder().addComponents(
-          new TextInputBuilder().setCustomId('name').setLabel('Nouveau nom').setStyle(TextInputStyle.Short).setMaxLength(90).setValue(channel.name),
+          new TextInputBuilder().setCustomId('name').setLabel('Nouveau nom').setStyle(TextInputStyle.Short).setMaxLength(100).setValue(channel.name.slice(0, 100)),
         )));
     case 'renameform': {
       const name = interaction.fields.getTextInputValue('name').trim();

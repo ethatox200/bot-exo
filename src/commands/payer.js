@@ -71,8 +71,9 @@ export default {
       const amount = interaction.options.getInteger('montant') ?? p?.salary;
       if (amount == null) return interaction.reply({ content: `❌ **${name}** n'a aucune activité sur cette période. Indique un \`montant\`.`, ...EPHEMERAL });
       addPayment(gid, period.start, p?.name ?? name, amount, interaction.user.id);
+      await interaction.deferReply(EPHEMERAL); // le MP peut prendre du temps
       const dm = await notify(interaction, p?.name ?? name, amount, period);
-      return interaction.reply({ content: `✅ **${p?.name ?? name}** : ${money(amount)} marqué comme **payé**${dm}\n-# ${header}`, ...EPHEMERAL });
+      return interaction.editReply(`✅ **${p?.name ?? name}** : ${money(amount)} marqué comme **payé**${dm}\n-# ${header}`);
     }
 
     if (sub === 'tous') {

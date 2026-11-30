@@ -57,9 +57,11 @@ client.once(Events.ClientReady, async (c) => {
 client.on(Events.GuildCreate, registerCommands);
 
 // 🛡️ Messages modifiés : on revérifie (quelqu'un qui édite pour ajouter une insulte)
-client.on(Events.MessageUpdate, async (_old, message) => {
+client.on(Events.MessageUpdate, async (old, message) => {
+  // Aperçu de lien ajouté par Discord, épingle… : le texte n'a pas changé, rien à revérifier
+  if (!old.partial && old.content === message.content) return;
   if (message.partial) message = await message.fetch().catch(() => null);
-  if (message?.guildId) await automodCheck(message).catch(() => {});
+  if (message?.guildId) await automodCheck(message, { fromEdit: true }).catch(() => {});
 });
 
 // 🔊 Salons vocaux temporaires
@@ -114,7 +116,10 @@ function hasAccess(interaction) {
   const settings = getSettings(interaction.guildId);
   // /journal : réservé aux rôles qui lisent le journal (une fois configuré)
   if (interaction.commandName === 'journal' && settings.audit_readers.length) {
-    return settings.audit_readers.some(r => memberHasRole(interaction.member, r));
+    if (interaction.guild?.ownerId === interaction.user.id) return true; // le propriétaire n'est jamais bloqué
+    // Si tous les rôles lecteurs ont été supprimés, on revient à la règle normale (rôle de gestion)
+    const readersExist = settings.audit_readers.some(r => interaction.guild?.roles.cache.has(r));
+    if (readersExist) return settings.audit_readers.some(r => memberHasRole(interaction.member, r));
   }
   // /sauvegarde : aussi le propriétaire du serveur (utile si la base est vide / rôle pas encore configuré)
   if (interaction.commandName === 'sauvegarde' && interaction.guild?.ownerId === interaction.user.id) return true;
@@ -155,6 +160,23 @@ function memberHasRole(member, roleId) {
   return Array.isArray(roles) ? roles.includes(roleId) : !!roles?.cache?.has(roleId);
 }
 
+/** En cas d'erreur, on répond quand même (sinon Discord affiche « L'application ne répond pas »). */
+async function replyError(interaction, label, err) {
+  console.error(`${label} :`, err?.message ?? err);
+  if (!interaction.isRepliable()) return;
+  const msg = { content: '❌ Une erreur est survenue, réessaie dans un instant.', ...EPHEMERAL };
+  if (interaction.deferred || interaction.replied) await interaction.followUp(msg).catch(() => {});
+  else await interaction.reply(msg).catch(() => {});
+}
+
+// 📊 Toute action par bouton / formulaire / menu peut changer des données (braquage, stock, ticket…) :
+// on rafraîchit le tableau (regroupé, 3 s après, donc une fois l'action terminée).
+client.on(Events.InteractionCreate, (interaction) => {
+  if (interaction.guildId && (interaction.isButton() || interaction.isModalSubmit() || interaction.isAnySelectMenu())) {
+    scheduleDashboardUpdate(client, interaction.guildId);
+  }
+});
+
 client.on(Events.InteractionCreate, async (interaction) => {
   // Formulaire /stock inventaire (réservé à la gestion)
   if (interaction.isModalSubmit() && interaction.customId === 'stock:inventory') {
@@ -162,24 +184,24 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return handleStockInventory(interaction)
       .then(() => logAction(client, interaction.guildId, interaction.user, 'a mis à jour **tout l\'inventaire du coffre** (`/stock inventaire`)', 0xe74c3c))
       .then(() => scheduleDashboardUpdate(client, interaction.guildId))
-      .catch(err => console.error('Inventaire :', err.message));
+      .catch(err => replyError(interaction, 'Inventaire', err));
   }
 
   // Boutons du message des braquages (ouverts à tous)
   if (interaction.isButton() && interaction.customId.startsWith('heist:')) {
     return handleHeistButton(interaction)
       .then(() => scheduleDashboardUpdate(client, interaction.guildId)) // le tableau affiche les braquages
-      .catch(err => console.error('Braquage :', err.message));
+      .catch(err => replyError(interaction, 'Braquage', err));
   }
 
   // Boutons / formulaire du message « Déclarer une absence » (ouverts à tous)
   if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('absence:')) {
-    return handleAbsenceInteraction(interaction).catch(err => console.error('Absence :', err.message));
+    return handleAbsenceInteraction(interaction).catch(err => replyError(interaction, 'Absence', err));
   }
 
   // Inscriptions aux événements (ouvertes à tous)
   if (interaction.isButton() && interaction.customId.startsWith('event:')) {
-    return handleEventInteraction(interaction).catch(err => console.error('Événement :', err.message));
+    return handleEventInteraction(interaction).catch(err => replyError(interaction, 'Événement', err));
   }
 
   // Boutons / formulaires / menus des salons vocaux

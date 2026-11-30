@@ -140,10 +140,16 @@ export function setOverride(guildId, messageId, override) {
     .run(override, guildId, messageId).changes > 0;
 }
 
+/** Recherche d'items (autocomplétion : 100 max). */
 export function searchItems(guildId, query) {
   return db.prepare(`
     SELECT DISTINCT item FROM events WHERE guild_id = ? AND item LIKE ? ORDER BY item LIMIT 100
   `).all(guildId, `%${query}%`).map(r => r.item);
+}
+
+/** TOUS les items distincts vus dans les logs (sans limite). */
+export function allItems(guildId) {
+  return db.prepare('SELECT DISTINCT item FROM events WHERE guild_id = ? ORDER BY item').all(guildId).map(r => r.item);
 }
 
 export function lastEventId(guildId) {

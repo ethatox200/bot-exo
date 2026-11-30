@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, AttachmentBuilder } from 'discord.js';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { db } from '../db.js';
 import { EPHEMERAL } from '../utils.js';
@@ -20,10 +20,17 @@ export default {
     if (sub === 'telecharger') {
       await interaction.deferReply(EPHEMERAL);
       const tmp = `data/export-${Date.now()}.db`;
-      db.exec(`VACUUM INTO '${tmp}'`); // copie cohérente même pendant que le bot tourne
-      const file = new AttachmentBuilder(tmp, { name: `mbc-${new Date().toLocaleDateString('sv-SE')}.db` });
-      await interaction.editReply({ content: '💾 Voici la base actuelle du bot. Garde-la précieusement (elle contient tout : logs, stock, tickets, réglages…).', files: [file] });
-      rmSync(tmp, { force: true });
+      try {
+        db.exec(`VACUUM INTO '${tmp}'`); // copie cohérente même pendant que le bot tourne
+        const size = statSync(tmp).size;
+        if (size > 10 * 1024 * 1024) {
+          return await interaction.editReply(`❌ La base fait ${(size / 1024 / 1024).toFixed(1)} Mo : trop gros pour être envoyé sur Discord (10 Mo max). Les sauvegardes automatiques restent dans \`data/backups\` sur le serveur.`);
+        }
+        const file = new AttachmentBuilder(tmp, { name: `mbc-${new Date().toLocaleDateString('sv-SE')}.db` });
+        await interaction.editReply({ content: '💾 Voici la base actuelle du bot. Garde-la précieusement (elle contient tout : logs, stock, tickets, réglages…).', files: [file] });
+      } finally {
+        rmSync(tmp, { force: true }); // jamais de fichiers d'export qui s'accumulent
+      }
       return;
     }
 

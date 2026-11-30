@@ -79,8 +79,9 @@ export default {
       if (!list.length) return interaction.reply({ content: `✅ <@${user.id}> n'a aucune sanction interne.`, allowedMentions: { parse: [] }, ...EPHEMERAL });
       const toDelete = sub === 'reset' ? list : [list[0]];
       for (const s of toDelete) deleteSanction(gid, s.id);
+      await interaction.deferReply(); // changement de rôles : peut dépasser 3 s
       const level = await applySanctionRole(interaction.guild, user.id);
-      return interaction.reply({
+      return interaction.editReply({
         content: `${sub === 'reset' ? '🧹 Casier vidé' : `↩️ Sanction #${list[0].id} retirée`} pour <@${user.id}> → niveau **${level}**${level ? ` (<@&${getSettings(gid).sanction_roles?.[level - 1] ?? ''}>)` : ' (aucun rôle sanction)'}.`,
         allowedMentions: { parse: [] },
       });
@@ -117,6 +118,7 @@ export default {
     const duration = interaction.options.getString('duree');
     const details = [amount ? `Montant : ${money(amount)}` : null, duration ? `Durée : ${duration}` : null].filter(Boolean).join(' · ');
     const id = addSanction(gid, user.id, `rp:${type}`, details ? `${reason} (${details})` : reason, interaction.user.id);
+    await interaction.deferReply(EPHEMERAL); // rôles + annonce + MP : peut dépasser 3 s
     const level = await applySanctionRole(interaction.guild, user.id); // Sanction 1 / 2 / 3
     const levelRole = getSettings(gid).sanction_roles?.[level - 1];
 
@@ -145,7 +147,8 @@ export default {
     const channelId = getSettings(gid).sanction_channel;
     const channel = channelId ? await interaction.client.channels.fetch(channelId).catch(() => null) : null;
     const target = channel ?? interaction.channel;
-    await target.send({ embeds: [embed], allowedMentions: { users: [user.id] }, content: `<@${user.id}>` });
+    await target.send({ embeds: [embed], allowedMentions: { users: [user.id] }, content: `<@${user.id}>` })
+      .catch(err => console.error('Annonce sanction :', err.message));
 
     // MP au membre
     const dm = await user.send({ embeds: [new EmbedBuilder().setColor(t.color)
@@ -153,9 +156,8 @@ export default {
       .setDescription(`Serveur : **${interaction.guild.name}**\n📝 **Raison :** ${reason}${details ? `\n${details}` : ''}`)] })
       .then(() => true, () => false);
 
-    return interaction.reply({
+    return interaction.editReply({
       content: `✅ Sanction #${id} annoncée dans ${target}${dm ? ' · 📩 membre prévenu en MP' : ' · ⚠️ MP impossible'}.${channel ? '' : '\n-# Aucun salon des sanctions configuré : annonce postée ici. Utilise `/sanction salon` pour en choisir un.'}`,
-      ...EPHEMERAL,
     });
   },
 };

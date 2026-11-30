@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
-import { getSettings, setSetting, searchItems } from '../db.js';
+import { allItems, getSettings, setSetting, searchItems } from '../db.js';
 import { buildStockEmbed, rawStock } from '../stock.js';
 import { EPHEMERAL, fmt, resolvePostChannel } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
@@ -31,7 +31,7 @@ export async function handleStockInventory(interaction) {
   const gid = interaction.guildId;
   const before = rawStock(gid);
   // Noms exacts des items connus (pour corriger majuscules / espaces)
-  const known = new Map([...new Set([...searchItems(gid, ''), ...before.keys()])].map(i => [norm(i), i]));
+  const known = new Map([...new Set([...allItems(gid), ...before.keys()])].map(i => [norm(i), i]));
   const target = new Map();
   const errors = [];
   for (const raw of interaction.fields.getTextInputValue('lines').split('\n')) {
@@ -125,20 +125,26 @@ export default {
     if (sub === 'inventaire') {
       // Pré-rempli avec ce que le bot pense qu'il y a dans le coffre
       const current = [...rawStock(gid)].sort(([a], [b]) => a.localeCompare(b, 'fr'));
-      const text = current.map(([item, q]) => `${item} : ${Math.max(0, q)}`).join('\n');
+      // On s'arrête avant 4000 caractères SUR UNE LIGNE COMPLÈTE (jamais "430" coupé en "43")
+      let text = '';
+      for (const [item, q] of current) {
+        const line = `${item} : ${Math.max(0, q)}`;
+        if (text.length + line.length + 1 > 4000) break;
+        text += (text ? '\n' : '') + line;
+      }
       return interaction.showModal(new ModalBuilder().setCustomId('stock:inventory').setTitle('📦 Contenu réel du coffre')
         .addComponents(new ActionRowBuilder().addComponents(
           new TextInputBuilder().setCustomId('lines').setStyle(TextInputStyle.Paragraph).setMaxLength(4000)
             .setLabel('Nom : quantité (seules ces lignes changent)')
             .setPlaceholder('Weed Pure À 99 : 430\nCocaine Pure À 90 : 120\nArgent Sale : 45000')
             .setRequired(false)
-            .setValue(text.slice(0, 4000)),
+            .setValue(text),
         )));
     }
 
     // Nom exact tel que dans les logs (majuscules / accents corrigés)
     const typed = interaction.options.getString('item').trim();
-    const item = searchItems(gid, '').find(i => norm(i) === norm(typed)) ?? typed;
+    const item = allItems(gid).find(i => norm(i) === norm(typed)) ?? typed;
     const qty = interaction.options.getInteger('quantite');
     saveUndo(gid);
     const base = { ...getSettings(gid).stock_baseline, [item]: { qty, ts: Date.now() } };

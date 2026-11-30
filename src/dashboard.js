@@ -76,9 +76,24 @@ export function scheduleDashboardUpdate(client, guildId) {
 }
 
 /** Embeds du tableau : le stock n'y est inclus que s'il n'a pas son propre salon. */
+/** Nombre de caractères qu'un embed compte pour Discord (limite : 6000 au total par message). */
+export function embedChars(e) {
+  const d = e.data ?? e;
+  return (d.title?.length ?? 0) + (d.description?.length ?? 0) + (d.footer?.text?.length ?? 0) + (d.author?.name?.length ?? 0)
+    + (d.fields ?? []).reduce((s, f) => s + f.name.length + f.value.length, 0);
+}
+
 export function dashboardEmbeds(guildId) {
   const embeds = [buildDashboard(guildId)];
-  if (!getSettings(guildId).stock_message) embeds.push(buildStockEmbed(guildId));
+  if (!getSettings(guildId).stock_message) {
+    const stock = buildStockEmbed(guildId);
+    // Trop long pour tenir dans le même message : on garde le résumé du stock (sans le détail)
+    if (embedChars(embeds[0]) + embedChars(stock) > 5800) {
+      stock.setFields({ name: '​', value: '-# Détail complet du stock : `/stock voir` (ou `/stock salon` pour un salon dédié)' });
+      if (embedChars(embeds[0]) + embedChars(stock) > 5800) stock.setDescription(`${stock.data.description.slice(0, 1200)}…`);
+    }
+    embeds.push(stock);
+  }
   return embeds;
 }
 

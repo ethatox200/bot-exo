@@ -1,5 +1,5 @@
 import { SlashCommandBuilder } from 'discord.js';
-import { getLinks, getSettings, searchItems, searchPlayers, setSetting } from '../db.js';
+import { allItems, getLinks, getSettings, searchPlayers, setSetting } from '../db.js';
 import { playerLabel } from '../report.js';
 import { computeHoldings, getWeaponConfig, weaponHistory, weaponKind } from '../weapons.js';
 import { buildEmbeds, EPHEMERAL, fmt, sendPages, time } from '../utils.js';
@@ -38,7 +38,7 @@ export default {
     if (group === 'mots') {
       if (sub === 'liste') {
         // Items vus dans les logs, classés
-        const items = searchItems(gid, ''); // tous les items distincts vus dans les logs
+        const items = allItems(gid); // tous les items distincts vus dans les logs
         const weapons = items.filter(i => weaponKind(i, cfg.words) === 'arme');
         const ammo = items.filter(i => weaponKind(i, cfg.words) === 'munition');
         return interaction.reply({

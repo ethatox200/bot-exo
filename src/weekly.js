@@ -41,6 +41,13 @@ async function checkGuild(client, guildId) {
   }
   if (boundary <= s.weekly_last_close) return;
 
+  // Clôture manuelle (/nouvelle-periode) faite peu avant l'échéance : la semaine est déjà close,
+  // on ne crée pas une mini-semaine de quelques heures (qui rendrait la vraie semaine impayable).
+  if (s.period_start && boundary - s.period_start < 24 * 3_600_000) {
+    setSetting(guildId, 'weekly_last_close', boundary);
+    return;
+  }
+
   const channelId = s.dashboard?.channelId;
   const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
   if (!channel) {
@@ -49,18 +56,24 @@ async function checkGuild(client, guildId) {
   }
 
   // Si le bot était éteint à l'échéance, le bilan s'arrête quand même pile à l'échéance.
+  // On prépare tout AVANT de clôturer, puis on enregistre la clôture AVANT d'envoyer :
+  // un envoi qui échoue ne doit jamais faire reposter le bilan toutes les minutes.
   const report = buildReport(guildId, '🧾 Bilan final de la semaine', { until: boundary });
-  for (const embed of report) await channel.send({ embeds: [embed] });
-  // 🏆 Classement des meilleurs vendeurs + objectifs
-  await channel.send({ embeds: [buildLeaderboard(guildId, { since: s.period_start, until: boundary })] }).catch(() => {});
-  const stockChannel = s.stock_message
-    ? await client.channels.fetch(s.stock_message.channelId).catch(() => null)
-    : null;
-  await (stockChannel ?? channel).send({ embeds: [buildStockEmbed(guildId).setTitle('📦 Stock du coffre en fin de semaine')] });
+  const leaderboard = buildLeaderboard(guildId, { since: s.period_start, until: boundary });
+  const stockEmbed = buildStockEmbed(guildId).setTitle('📦 Stock du coffre en fin de semaine');
 
   savePeriod(guildId, s.period_start, boundary);
   setSetting(guildId, 'period_start', Math.max(s.period_start, boundary));
   setSetting(guildId, 'weekly_last_close', boundary);
+
+  for (const embed of report) await channel.send({ embeds: [embed] }).catch(err => console.error('Bilan hebdo :', err.message));
+  // 🏆 Classement des meilleurs vendeurs + objectifs
+  await channel.send({ embeds: [leaderboard] }).catch(() => {});
+  const stockChannel = s.stock_message
+    ? await client.channels.fetch(s.stock_message.channelId).catch(() => null)
+    : null;
+  await (stockChannel ?? channel).send({ embeds: [stockEmbed] }).catch(() => {});
+
   scheduleDashboardUpdate(client, guildId);
   console.log(`🧾 Semaine clôturée sur ${guildId}`);
 }

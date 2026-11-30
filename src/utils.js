@@ -55,6 +55,8 @@ export function parseDate(dateStr, timeStr = '00:00') {
   if (year < 100) year += 2000;
   const date = new Date(year, Number(d[2]) - 1, Number(d[1]), Number(t[1]), Number(t[2] ?? 0));
   if (date.getMonth() !== Number(d[2]) - 1 || Number(t[1]) > 23) return null;
+  // Sans année : une date passée depuis plus de 2 mois = l'année prochaine (en décembre, "05/01" = janvier prochain)
+  if (!d[3] && date.getTime() < Date.now() - 60 * 86_400_000) date.setFullYear(year + 1);
   return date.getTime();
 }
 
@@ -62,7 +64,19 @@ export function parseDate(dateStr, timeStr = '00:00') {
 export function buildEmbeds(title, blocks, { color = 0x5865f2, footer } = {}) {
   const pages = [];
   let current = '';
-  for (const block of blocks) {
+  // Un bloc trop long pour une page est découpé ligne par ligne (une ligne seule est tronquée)
+  const pieces = blocks.flatMap((block) => {
+    if (block.length <= 3900) return [block];
+    const out = [];
+    let chunk = '';
+    for (const line of block.split('\n').map(l => l.slice(0, 3900))) {
+      if (chunk && chunk.length + line.length + 1 > 3900) { out.push(chunk); chunk = ''; }
+      chunk += (chunk ? '\n' : '') + line;
+    }
+    if (chunk) out.push(chunk);
+    return out;
+  });
+  for (const block of pieces) {
     if (current && current.length + block.length + 2 > 3900) {
       pages.push(current);
       current = '';

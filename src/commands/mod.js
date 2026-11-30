@@ -71,44 +71,48 @@ export default {
       if (err) return interaction.reply({ content: err, ...EPHEMERAL });
     }
 
+    // Actions longues (MP, logs, timeout…) : on fait patienter Discord pour ne jamais dépasser 3 s
+    if (['avertir', 'mute', 'unmute', 'expulser', 'bannir', 'debannir'].includes(sub)) await interaction.deferReply();
+    const send = ({ flags, ...payload }) => (interaction.deferred ? interaction.editReply(payload) : interaction.reply({ flags, ...payload }));
+
     switch (sub) {
       case 'avertir': {
         const count = await warn(member, reason, by);
-        return interaction.reply({ content: `⚠️ <@${member.id}> averti : ${reason}\n-# ${count} avertissement(s) sur 7 jours`, allowedMentions: { parse: [] } });
+        return send({ content: `⚠️ <@${member.id}> averti : ${reason}\n-# ${count} avertissement(s) sur 7 jours`, allowedMentions: { parse: [] } });
       }
       case 'mute': {
         const ms = interaction.options.getInteger('duree') * 60_000;
         await applyMute(member, ms, reason, by);
-        return interaction.reply({ content: `🔇 <@${member.id}> est muet pour **${fmtDuration(ms)}**${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
+        return send({ content: `🔇 <@${member.id}> est muet pour **${fmtDuration(ms)}**${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
       }
       case 'unmute': {
-        if (!member.isCommunicationDisabled()) return interaction.reply({ content: 'Ce membre n\'est pas muet.', ...EPHEMERAL });
+        if (!member.isCommunicationDisabled()) return send({ content: 'Ce membre n\'est pas muet.', ...EPHEMERAL });
         await member.timeout(null, `Unmute par ${interaction.user.tag}`);
         addSanction(guild.id, member.id, 'unmute', null, by);
         await modLog(guild, { type: 'unmute', userId: member.id, moderatorId: by });
-        return interaction.reply({ content: `🔊 <@${member.id}> peut de nouveau parler.`, allowedMentions: { parse: [] } });
+        return send({ content: `🔊 <@${member.id}> peut de nouveau parler.`, allowedMentions: { parse: [] } });
       }
       case 'expulser': {
         await sanctionDm(member, 'kick', reason);
         await member.kick(reason);
         addSanction(guild.id, member.id, 'kick', reason, by);
         await modLog(guild, { type: 'kick', userId: member.id, moderatorId: by, reason });
-        return interaction.reply({ content: `👢 **${user.tag}** a été expulsé${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
+        return send({ content: `👢 **${user.tag}** a été expulsé${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
       }
       case 'bannir': {
         if (member) await sanctionDm(member, 'ban', reason);
         await guild.members.ban(user.id, { reason, deleteMessageSeconds: interaction.options.getInteger('effacer') ?? 0 });
         addSanction(guild.id, user.id, 'ban', reason, by);
         await modLog(guild, { type: 'ban', userId: user.id, moderatorId: by, reason });
-        return interaction.reply({ content: `🔨 **${user.tag}** a été banni${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
+        return send({ content: `🔨 **${user.tag}** a été banni${reason ? ` — ${reason}` : ''}`, allowedMentions: { parse: [] } });
       }
       case 'debannir': {
         const id = interaction.options.getString('id').replace(/\D/g, '');
         const ok = await guild.members.unban(id, reason).then(() => true, () => false);
-        if (!ok) return interaction.reply({ content: '❌ Cet utilisateur n\'est pas banni (ou ID invalide).', ...EPHEMERAL });
+        if (!ok) return send({ content: '❌ Cet utilisateur n\'est pas banni (ou ID invalide).', ...EPHEMERAL });
         addSanction(guild.id, id, 'unban', reason, by);
         await modLog(guild, { type: 'unban', userId: id, moderatorId: by, reason });
-        return interaction.reply({ content: `♻️ <@${id}> a été débanni.`, allowedMentions: { parse: [] } });
+        return send({ content: `♻️ <@${id}> a été débanni.`, allowedMentions: { parse: [] } });
       }
       case 'clear': {
         const n = interaction.options.getInteger('nombre');

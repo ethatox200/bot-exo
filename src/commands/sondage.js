@@ -15,9 +15,9 @@ const DURATIONS = [
 /** "🔫 Braquage" -> { emoji: "🔫", text: "Braquage" } (emoji en tête facultatif) */
 function parseChoice(raw) {
   const m = raw.trim().match(/^(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*|<a?:\w+:\d+>)\s*(.+)$/u);
-  if (!m) return { text: raw.trim() };
+  if (!m) return { text: raw.trim().slice(0, 55) }; // Discord : 55 caractères max par réponse
   const custom = m[1].match(/^<a?:(\w+):(\d+)>$/);
-  return { text: m[2], emoji: custom ? { id: custom[2] } : m[1] };
+  return { text: m[2].slice(0, 55), emoji: custom ? { id: custom[2] } : m[1] };
 }
 
 const builder = new SlashCommandBuilder()
