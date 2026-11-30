@@ -1,4 +1,4 @@
-import { getEvents, getSettings } from './db.js';
+import { getAliases, getEvents, getSettings, realName } from './db.js';
 import { classify, drugName } from './parser.js';
 import { getPrices, priceFor } from './prices.js';
 import { getHeists, getHeistPay, HEIST_TYPES } from './heists.js';
@@ -260,10 +260,12 @@ export function computeStats(guildId, { since, until } = {}) {
     }
   }
 
+  const aliases = getAliases(guildId); // noms fusionnés (/classement fusionner)
   // ✏️ Corrections manuelles (/ajuster) : ventes en + / −, salaire en + / −
   for (const a of getAdjustments(guildId, start, until ?? Number.MAX_SAFE_INTEGER)) {
-    const existing = [...players.keys()].find(k => k.toLowerCase() === a.player.toLowerCase());
-    const p = getPlayer(existing ?? a.player);
+    const name = realName(aliases, a.player);
+    const existing = [...players.keys()].find(k => k.toLowerCase() === name.toLowerCase());
+    const p = getPlayer(existing ?? name);
     if (a.kind === 'ventes') p.adjSold += a.amount;
     else if (a.kind === 'argent') { p.adjCash += a.amount; p.cashIn += a.amount; } // argent sale ramené hors coffre
     else p.adjSalary += a.amount;
@@ -273,8 +275,9 @@ export function computeStats(guildId, { since, until } = {}) {
   // 🏧 / 🏪 Braquages déclarés : +X $ de salaire chacun (rangés sur la ligne du nom RP lié)
   const pay = getHeistPay(guildId);
   for (const h of getHeists(guildId, start, until)) {
-    const existing = [...players.keys()].find(k => k.toLowerCase() === h.name.toLowerCase());
-    const p = getPlayer(existing ?? h.name);
+    const name = realName(aliases, h.name);
+    const existing = [...players.keys()].find(k => k.toLowerCase() === name.toLowerCase());
+    const p = getPlayer(existing ?? name);
     p[h.type] = (p[h.type] ?? 0) + 1;
     p.heistCount += 1;
     p.heistMoney += h.amount;

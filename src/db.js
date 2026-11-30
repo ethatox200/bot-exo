@@ -135,9 +135,18 @@ export function insertEvent(e) {
   return res.changes > 0;
 }
 
+// 🔗 Noms fusionnés (/classement fusionner) : { "ancien nom (minuscules)": "Nom gardé" }
+export const getAliases = (guildId) => getSettings(guildId).player_aliases ?? {};
+/** Nom réel d'un joueur (applique les fusions). */
+export const realName = (aliases, name) => aliases[name?.toLowerCase()] ?? name;
+
 export function getEvents(guildId, since = 0, until = Number.MAX_SAFE_INTEGER) {
-  return db.prepare('SELECT * FROM events WHERE guild_id = ? AND ts >= ? AND ts < ? ORDER BY ts, message_id')
+  const rows = db.prepare('SELECT * FROM events WHERE guild_id = ? AND ts >= ? AND ts < ? ORDER BY ts, message_id')
     .all(guildId, since, until);
+  const aliases = getAliases(guildId);
+  if (!Object.keys(aliases).length) return rows;
+  for (const r of rows) r.player = realName(aliases, r.player);
+  return rows;
 }
 
 export function setOverride(guildId, messageId, override) {
@@ -194,9 +203,11 @@ export function removeLink(guildId, player) {
 }
 
 export function searchPlayers(guildId, query) {
-  return db.prepare(`
-    SELECT DISTINCT player FROM events WHERE guild_id = ? AND player LIKE ? ORDER BY player LIMIT 25
-  `).all(guildId, `%${query}%`).map(r => r.player);
+  const aliases = getAliases(guildId);
+  const names = db.prepare(`
+    SELECT DISTINCT player FROM events WHERE guild_id = ? AND player LIKE ? ORDER BY player LIMIT 50
+  `).all(guildId, `%${query}%`).map(r => realName(aliases, r.player));
+  return [...new Set(names)].slice(0, 25);
 }
 
 // Migration unique : fenêtre de réappro passée de 5 à 15 min (une base restaurée gardait 5)

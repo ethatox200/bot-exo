@@ -53,7 +53,7 @@ const SECTIONS = [
       '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
       '`/reappro lancer|periode|terminer` — déclarer / arrêter une réappro (les dépôts ne comptent pas dans les ventes)',
       "`/ajuster ventes|salaire|argent|braquage` — modifier les stats d'un joueur (ventes, salaire, argent sale, ATM / supérette / cambriolage / go fast)",
-      "`/classement retirer|remettre|liste` — retirer quelqu'un du classement (tableau, bilan, salaires)",
+      "`/classement retirer|remettre|fusionner|separer|liste` — retirer quelqu'un du classement, fusionner 2 noms de la même personne",
       '`/corriger` — reclasser un log · `/scan` — importer l\'historique · `/nouvelle-periode` — clôture manuelle',
     ],
   },
