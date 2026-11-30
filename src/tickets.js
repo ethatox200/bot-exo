@@ -73,6 +73,9 @@ function getTicket(channelOrId) {
   console.log(`🎫 Ticket #${m[2]} reconnu depuis la description du salon et réenregistré`);
   return getTicketRow(channelId);
 }
+/** Membre avec la permission Administrateur sur le serveur Discord. */
+const isDiscordAdmin = (member) => !!member?.permissions?.has?.(P.Administrator);
+
 const openTicketOf = (guildId, userId, type) => db.prepare(
   'SELECT * FROM tickets WHERE guild_id = ? AND opener_id = ? AND type = ? AND closed_at IS NULL',
 ).get(guildId, userId, type);
@@ -411,7 +414,8 @@ async function onOpenButton(interaction, type) {
   if (!categoryFor(interaction.guildId, type) || !rolesFor(interaction.guildId, type).length) {
     return interaction.reply({ content: '❌ Le système de tickets n\'est pas encore configuré.', ...EPHEMERAL });
   }
-  const existing = openTicketOf(interaction.guildId, interaction.user.id, type);
+  // Les administrateurs Discord peuvent ouvrir autant de tickets qu'ils veulent
+  const existing = !isDiscordAdmin(interaction.member) && openTicketOf(interaction.guildId, interaction.user.id, type);
   if (existing) {
     return interaction.reply({ content: `❌ Tu as déjà un ticket ${def.label} ouvert : <#${existing.channel_id}>`, ...EPHEMERAL });
   }
@@ -432,7 +436,7 @@ async function onFormSubmit(interaction, type) {
   const t = getSettings(guild.id).tickets;
 
   // Double-clic / deux formulaires en parallèle
-  const existing = openTicketOf(guild.id, user.id, type);
+  const existing = !isDiscordAdmin(interaction.member) && openTicketOf(guild.id, user.id, type);
   if (existing) return interaction.reply({ content: `❌ Tu as déjà un ticket ouvert : <#${existing.channel_id}>`, ...EPHEMERAL });
 
   await interaction.deferReply(EPHEMERAL);
