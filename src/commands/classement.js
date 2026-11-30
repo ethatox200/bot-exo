@@ -1,6 +1,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { db, getAliases, getSettings, realName, searchPlayers, setSetting } from '../db.js';
 import { logAction } from '../audit.js';
+import { computeStats } from '../stats.js';
 import { EPHEMERAL } from '../utils.js';
 
 /**
@@ -29,9 +30,13 @@ export default {
     // Les noms déjà fusionnés n'apparaissent plus dans la recherche : on les propose pour « separer » / « ancien »
     const raw = db.prepare('SELECT DISTINCT player FROM events WHERE guild_id = ? AND player LIKE ? ORDER BY player LIMIT 25')
       .all(interaction.guildId, `%${q}%`).map(r => r.player);
+    // Noms tels qu'ils apparaissent dans le classement de la semaine (logs + braquages + corrections)
+    const ranked = () => [...new Set([...computeStats(interaction.guildId).players.map(p => p.name), ...raw])]
+      .filter(n => n.toLowerCase().includes(q));
     const list = sub === 'remettre' ? (s.hidden_players ?? []).filter(n => n.toLowerCase().includes(q))
+      : sub === 'retirer' ? ranked()
       : sub === 'separer' ? Object.keys(s.player_aliases ?? {}).filter(n => n.includes(q))
-        : sub === 'fusionner' && interaction.options.getFocused(true).name === 'ancien' ? raw
+        : sub === 'fusionner' && interaction.options.getFocused(true).name === 'ancien' ? ranked()
           : searchPlayers(interaction.guildId, q);
     await interaction.respond(list.slice(0, 25).map(n => ({ name: n.slice(0, 100), value: n.slice(0, 100) })));
   },
