@@ -17,7 +17,7 @@ const SECTIONS = [
       '`/absence declarer` — déclarer une absence (ou le bouton dans le salon absences)',
       '`/absence mes-absences` — voir tes absences',
       '`/absence annuler` — annuler une absence',
-      '`/atm` · `/superette` · `/cambriolage` — déclarer un braquage (+ salaire, max 1/heure par type)',
+      '`/atm` · `/superette` · `/cambriolage` · `/gofast` — déclarer un braquage (+ salaire, max 1/heure par type)',
       '`/braquages recap` — récap de la semaine · `/braquages annuler` — annuler une erreur',
       '`/mes-stats` — ton détail de la semaine : ventes, salaire, paie, braquages (visible par toi seul)',
       '`/aide` — cette aide',

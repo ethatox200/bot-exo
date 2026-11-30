@@ -50,7 +50,7 @@ async function declare(interaction, type, { ephemeral = false } = {}) {
   });
 }
 
-/** Fabrique /atm, /superette, /cambriolage. */
+/** Fabrique /atm, /superette, /cambriolage, /gofast. */
 function declareCommand(type) {
   return {
     data: new SlashCommandBuilder().setName(type).setDescription(`Déclare ${HEIST_TYPES[type].article} fait(e) (+ salaire)`),
@@ -61,6 +61,7 @@ function declareCommand(type) {
 export const atm = declareCommand('atm');
 export const superette = declareCommand('superette');
 export const cambriolage = declareCommand('cambriolage');
+export const gofast = declareCommand('gofast');
 
 /** Boutons du message explicatif (ouverts à tous). */
 export async function handleHeistButton(interaction) {
@@ -75,7 +76,7 @@ function buildGuide(guild, pay) {
   const embed = new EmbedBuilder()
     .setColor(0xf39c12)
     .setAuthor({ name: guild.name, iconURL: icon ?? undefined })
-    .setTitle('🏧🏪🏠 ━━ DÉCLARER UN BRAQUAGE ━━')
+    .setTitle('🏧🏪🏠🚗 ━━ DÉCLARER UN BRAQUAGE ━━')
     .setDescription('> *Chaque braquage fait pour la famille est payé. Déclare-le ici dès que c\'est fait.*')
     .addFields(
       {
@@ -137,7 +138,7 @@ const paieCommand = (sc) => {
 export default {
   data: new SlashCommandBuilder()
     .setName('braquages')
-    .setDescription('ATM, supérettes et cambriolages déclarés')
+    .setDescription('ATM, supérettes, cambriolages et go fast déclarés')
     .addSubcommand(sc => sc.setName('recap').setDescription('Récap de la semaine pour tout le monde'))
     .addSubcommand(sc => sc.setName('guide').setDescription('Poste le message explicatif avec les boutons (staff)')
       .addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(...TEXT_CHANNELS))

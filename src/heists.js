@@ -18,6 +18,7 @@ export const HEIST_TYPES = {
   atm: { label: 'ATM', emoji: '🏧', article: 'un ATM', feminine: false },
   superette: { label: 'Supérette', emoji: '🏪', article: 'une supérette', feminine: true },
   cambriolage: { label: 'Cambriolage', emoji: '🏠', article: 'un cambriolage', feminine: false },
+  gofast: { label: 'Go Fast', emoji: '🚗', article: 'un go fast', feminine: false },
 };
 
 /** Salaire ($) par action, modifiable avec /braquages paie (défaut 300 $ chacun). */

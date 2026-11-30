@@ -133,7 +133,7 @@ function hasAccess(interaction) {
   if (interaction.commandName === 'aide') return true;
 
   // /atm, /superette, /braquages : tous les membres (annuler / paie vérifient eux-mêmes le staff)
-  if (['atm', 'superette', 'cambriolage', 'braquages', 'mes-stats'].includes(interaction.commandName)) return true;
+  if (['atm', 'superette', 'cambriolage', 'gofast', 'braquages', 'mes-stats'].includes(interaction.commandName)) return true;
 
   // /absence declarer|annuler|mes-absences : ouvert à tous les membres
   if (interaction.commandName === 'absence' && ABSENCE_PUBLIC.includes(interaction.options.getSubcommand(false))) return true;
