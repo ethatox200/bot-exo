@@ -87,6 +87,7 @@ const SECTIONS = [
       '`/absence guide|salon` — message explicatif / annonces des absences',
       '`/braquages guide` — message explicatif des braquages avec boutons · `/braquages paie` — salaire par type',
       '`/sauvegarde telecharger|restaurer` — copie de la base / restaurer une base (le bot redémarre)',
+      '`/statut` — vérifier que le bot lit bien tous les logs (sécurités, erreurs)',
     ],
   },
   {

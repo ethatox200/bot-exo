@@ -7,6 +7,7 @@ import { startWeeklyScheduler } from './weekly.js';
 import { onNewLog, startAlertScheduler } from './alerts.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
+import { health, noteError } from './health.js';
 import { handleStockInventory } from './commands/stock.js';
 import { automodCheck } from './moderation.js';
 import { onMemberJoin } from './antiraid.js';
@@ -91,6 +92,8 @@ client.on(Events.MessageCreate, async (message) => {
   warnUnknownLines(message);
   const events = recordMessage(message);
   if (!events.length) return;
+  health.lastLiveLog = Date.now();
+  health.liveActions += events.length;
   scheduleDashboardUpdate(client, message.guildId);
   // Une alerte par action (un message peut en contenir plusieurs), dans l'ordre
   (async () => {
@@ -256,6 +259,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 function warnUnknownLines(message) {
   const unknown = unparsedActionLines(message);
   if (!unknown.length) return;
+  health.unknownLines += unknown.length;
   console.warn('⚠️ Log non compris :', unknown);
   const lines = unknown.map(l => `\`${l.slice(0, 150)}\``).join('\n');
   logSystem(client, message.guildId, [
@@ -266,7 +270,7 @@ function warnUnknownLines(message) {
 }
 
 // 🛡️ Le bot ne doit jamais s'arrêter sur une erreur imprévue
-process.on('unhandledRejection', (err) => console.error('Erreur non gérée :', err?.message ?? err));
-process.on('uncaughtException', (err) => console.error('Exception :', err?.message ?? err));
+process.on('unhandledRejection', (err) => { noteError('Erreur non gérée', err); console.error('Erreur non gérée :', err?.message ?? err); });
+process.on('uncaughtException', (err) => { noteError('Exception', err); console.error('Exception :', err?.message ?? err); });
 
 client.login(process.env.DISCORD_TOKEN);

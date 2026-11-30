@@ -3,6 +3,9 @@ import { db, getSettings, lastEventId } from './db.js';
 import { recordMessage } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { onNewLog } from './alerts.js';
+import { PermissionFlagsBits } from 'discord.js';
+import { health, noteError } from './health.js';
+import { logSystem } from './audit.js';
 
 /**
  * 🔄 Rattrapage : au démarrage, relit le salon des logs depuis le dernier log connu
@@ -36,6 +39,7 @@ export async function catchUpLogs(client) {
     } catch (err) {
       console.error(`Rattrapage (${guild.name}) :`, err.message);
     }
+    health.catchUpRecovered += added;
     if (added) {
       console.log(`🔄 Rattrapage "${guild.name}" : ${added} log(s) récupéré(s)`);
       scheduleDashboardUpdate(client, guild.id);
@@ -48,26 +52,80 @@ export async function catchUpLogs(client) {
  * Si une action a été ratée (coupure réseau, message modifié par le jeu…), elle est récupérée
  * et ses alertes sont envoyées. Ne crée jamais de doublon (chaque action a un identifiant unique).
  */
+/** Relit les messages du salon des logs (du plus récent au plus ancien) jusqu'à `since` ou `maxMessages`. */
+async function rescan(client, guild, channel, { since = 0, maxMessages = 100 } = {}) {
+  const msgs = [];
+  let before;
+  while (msgs.length < maxMessages) {
+    const batch = await channel.messages.fetch({ limit: Math.min(100, maxMessages - msgs.length), before });
+    if (!batch.size) break;
+    let reachedOld = false;
+    for (const m of batch.values()) {
+      if (m.createdTimestamp < since) { reachedOld = true; break; }
+      msgs.push(m);
+    }
+    if (reachedOld || batch.size < 100) break;
+    before = batch.last().id;
+  }
+  let added = 0;
+  for (const msg of msgs.reverse()) { // du plus ancien au plus récent
+    const evs = recordMessage(msg);
+    added += evs.length;
+    for (const ev of evs) if (Date.now() - ev.ts < 60 * 60_000) await onNewLog(client, guild.id, ev).catch(() => {});
+  }
+  if (added) scheduleDashboardUpdate(client, guild.id);
+  return added;
+}
+
+/** 🚨 Le bot peut-il encore lire le salon des logs ? Prévient le staff une fois si ce n'est plus le cas. */
+async function checkLogChannel(client, guild) {
+  const s = getSettings(guild.id);
+  if (!s.log_channel) return null;
+  const channel = await client.channels.fetch(s.log_channel).catch(() => null);
+  const perms = channel?.permissionsFor?.(guild.members.me);
+  const ok = !!channel && !!perms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]);
+  if (ok !== health.logChannelOk) {
+    if (!ok) {
+      console.error('🚨 Salon des logs illisible');
+      logSystem(client, guild.id, `🚨 **Le bot ne peut plus lire le salon des logs du coffre** (<#${s.log_channel}>) : salon supprimé ou permissions retirées.\nAucune vente / stock / alerte ne sera comptée tant que ce n'est pas réglé. Rends au rôle **MBC** : *Voir le salon* + *Voir les anciens messages*.`, 0xe74c3c).catch(() => {});
+    } else if (health.logChannelOk === false) {
+      logSystem(client, guild.id, '✅ Le bot peut de nouveau lire le salon des logs. Les logs manqués vont être rattrapés automatiquement.', 0x2ecc71).catch(() => {});
+    }
+    health.logChannelOk = ok;
+  }
+  return ok ? channel : null;
+}
+
+/**
+ * 🛡️ Trois niveaux de sécurité, en plus de la lecture en direct :
+ *  - toutes les 2 min : relit les 100 derniers messages
+ *  - toutes les heures : relit TOUTES les dernières 24 h
+ *  - à chaque passage : vérifie que le salon des logs est toujours lisible
+ * Ne crée jamais de doublon (chaque action a un identifiant unique).
+ */
 export function startLogWatchdog(client) {
+  let ticks = 0;
   const tick = async () => {
+    const deep = ticks++ % 30 === 0; // 30 x 2 min = 1 h (et une fois au démarrage)
     for (const guild of client.guilds.cache.values()) {
-      const channelId = getSettings(guild.id).log_channel;
-      const channel = channelId && await client.channels.fetch(channelId).catch(() => null);
+      const channel = await checkLogChannel(client, guild);
       if (!channel) continue;
-      const msgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
-      if (!msgs) continue;
-      let added = 0;
-      for (const msg of [...msgs.values()].reverse()) {
-        const evs = recordMessage(msg);
-        added += evs.length;
-        for (const ev of evs) if (Date.now() - ev.ts < 60 * 60_000) await onNewLog(client, guild.id, ev).catch(() => {});
-      }
-      if (added) {
-        console.log(`🛡️ Filet de sécurité "${guild.name}" : ${added} action(s) rattrapée(s)`);
-        scheduleDashboardUpdate(client, guild.id);
+      try {
+        const added = deep
+          ? await rescan(client, guild, channel, { since: Date.now() - 24 * 3_600_000, maxMessages: 5000 })
+          : await rescan(client, guild, channel, { maxMessages: 100 });
+        if (deep) { health.deepLastRun = Date.now(); health.deepRecovered += added; } else { health.watchdogLastRun = Date.now(); health.watchdogRecovered += added; }
+        if (added) {
+          console.log(`🛡️ ${deep ? 'Vérification profonde' : 'Filet de sécurité'} "${guild.name}" : ${added} action(s) rattrapée(s)`);
+          logSystem(client, guild.id, `🛡️ ${deep ? 'Vérification des 24 dernières heures' : 'Filet de sécurité'} : **${added} action(s) du coffre rattrapée(s)** (ratées en direct, maintenant comptées).`, 0x3498db).catch(() => {});
+        }
+      } catch (err) {
+        noteError('Relecture des logs', err);
+        console.error('Relecture des logs :', err.message);
       }
     }
   };
+  setTimeout(() => tick().catch(() => {}), 30_000); // 1re vérification profonde 30 s après le démarrage
   setInterval(() => tick().catch(err => console.error('Filet de sécurité :', err.message)), 2 * 60_000);
 }
 
