@@ -1,0 +1,42 @@
+import { db, getLinks, getSettings } from './db.js';
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS heists (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    name     TEXT NOT NULL,       -- nom RP (via /lier) ou pseudo Discord au moment de la déclaration
+    type     TEXT NOT NULL,       -- atm | superette
+    amount   INTEGER NOT NULL,    -- argent sale récupéré
+    ts       INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_heists_guild_ts ON heists(guild_id, ts);
+`);
+
+export const HEIST_TYPES = {
+  atm: { label: 'ATM', emoji: '🏧' },
+  superette: { label: 'Supérette', emoji: '🏪' },
+};
+
+export const getHeistPay = (guildId) => ({ atm: 300, superette: 300, ...(getSettings(guildId).heist_pay ?? {}) });
+
+/** Nom à utiliser pour un membre : son nom RP lié (/lier), sinon son pseudo Discord. */
+export function nameFor(guildId, userId, fallback) {
+  const rp = [...getLinks(guildId)].find(([, id]) => id === userId)?.[0];
+  if (!rp) return fallback;
+  // Retrouve l'écriture exacte du nom RP dans les logs (majuscules)
+  const row = db.prepare('SELECT player FROM events WHERE guild_id = ? AND lower(player) = ? LIMIT 1').get(guildId, rp);
+  return row?.player ?? rp;
+}
+
+export function addHeist(guildId, userId, name, type, amount) {
+  return Number(db.prepare('INSERT INTO heists (guild_id, user_id, name, type, amount, ts) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(guildId, userId, name, type, amount, Date.now()).lastInsertRowid);
+}
+
+export function getHeists(guildId, since = 0, until = Number.MAX_SAFE_INTEGER) {
+  return db.prepare('SELECT * FROM heists WHERE guild_id = ? AND ts >= ? AND ts < ? ORDER BY ts').all(guildId, since, until);
+}
+
+export const getHeist = (guildId, id) => db.prepare('SELECT * FROM heists WHERE guild_id = ? AND id = ?').get(guildId, id);
+export const deleteHeist = (guildId, id) => db.prepare('DELETE FROM heists WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;

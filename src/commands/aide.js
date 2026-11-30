@@ -1,0 +1,128 @@
+import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import { getSettings } from '../db.js';
+import { EPHEMERAL } from '../utils.js';
+
+/**
+ * Niveaux d'accès :
+ *  tous     = tout le monde
+ *  ticket   = staff des tickets (recruteurs, Leads…)
+ *  mod      = modérateurs (/automod moderateurs) + rôle de gestion
+ *  gestion  = rôle de gestion du bot
+ *  journal  = rôles qui lisent le journal des actions
+ */
+const SECTIONS = [
+  {
+    title: '🏖️ Absences', level: 'tous',
+    lines: [
+      '`/absence declarer` — déclarer une absence (ou le bouton dans le salon absences)',
+      '`/absence mes-absences` — voir tes absences',
+      '`/absence annuler` — annuler une absence',
+      '`/atm montant:` · `/superette montant:` — déclarer un ATM / une supérette (+300 $ de salaire)',
+      '`/braquages recap` — récap de la semaine · `/braquages annuler` — annuler une erreur',
+      '`/aide` — cette aide',
+    ],
+  },
+  {
+    title: '🎫 Tickets', level: 'ticket',
+    lines: [
+      'Boutons dans le ticket : 🙋 Prendre en charge · 🔒 Fermer · ✅ Accepter / ❌ Refuser (recrutement)',
+      '`/ticket ajouter` · `/ticket retirer` — ajouter / retirer un membre du ticket',
+      '`/ticket fermer` — fermer le ticket (transcript envoyé)',
+    ],
+  },
+  {
+    title: '🛡️ Modération', level: 'mod',
+    lines: [
+      '`/mod avertir` · `/mod mute` · `/mod unmute` — avertir / rendre muet',
+      '`/mod expulser` · `/mod bannir` · `/mod debannir`',
+      '`/mod clear` — supprimer des messages',
+      '`/mod sanctions` · `/mod retirer-sanction` — historique d\'un membre',
+      '`/automod` — filtres auto (insultes, liens, spam…), mots interdits, salons ignorés',
+      '`/antiraid` — protection contre les raids et les comptes trop récents',
+      '`/sanction donner|liste|salon` — sanctions internes du groupe (annonce + MP)',
+    ],
+  },
+  {
+    title: '💊 Drogue & salaires', level: 'gestion',
+    lines: [
+      '`/bilan` — bilan de la semaine (ventes, salaires, argent sale)',
+      '`/joueur` — détail d\'un nom RP · `/historique` — semaines passées',
+      '`/payer membre|tous|statut|annuler` — suivi des salaires versés',
+      '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
+      '`/corriger` — reclasser un log · `/scan` — importer l\'historique · `/nouvelle-periode` — clôture manuelle',
+    ],
+  },
+  {
+    title: '📦 Stock & alertes', level: 'gestion',
+    lines: [
+      "`/stock voir|inventaire|corriger|salon` — stock du coffre (`inventaire` = tout remettre à jour d'un coup)",
+      '`/armes qui-a-quoi|joueur|alerte|mots` — suivi des armes du coffre',
+      '`/alertes` — stock bas, gros retraits, argent pas ramené, inactivité · `/alertes inactifs` — liste',
+    ],
+  },
+  {
+    title: '👥 Membres & recrutement', level: 'gestion',
+    lines: [
+      '`/membre` — fiche complète d\'un membre',
+      '`/lier` — lier un nom RP à un compte Discord',
+      '`/absence liste` — qui est absent',
+      '`/candidature on|off` — ouvrir / fermer les candidatures',
+    ],
+  },
+  {
+    title: '📅 Vie du groupe', level: 'gestion',
+    lines: [
+      '`/event creer|annuler|liste` — événements avec inscriptions + rappel',
+      '`/sondage creer|terminer` — sondages',
+    ],
+  },
+  {
+    title: '⚙️ Configuration', level: 'gestion',
+    lines: [
+      '`/config` — salon des logs, seuils, salaire, semaine, rôle d\'accès, rôle d\'arrivée',
+      '`/tableau` · `/stock salon` — messages auto-mis à jour',
+      '`/ticket config|categorie|roles|roles-tous|recrutement-roles|panneau`',
+      '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil',
+      '`/absence guide|salon` — message explicatif / annonces des absences',
+    ],
+  },
+  {
+    title: '📜 Journal', level: 'journal',
+    lines: ['`/journal salon` — salon du journal des actions (lecture seule)'],
+  },
+];
+
+const has = (member, id) => !!id && member.roles.cache.has(id);
+
+function levelsOf(member, guildId) {
+  const s = getSettings(guildId);
+  const t = s.tickets ?? {};
+  const gestion = has(member, s.manager_role);
+  const ticketRoles = [t.staffRole, ...(t.allRoles ?? []), ...Object.values(t.roles ?? {}).flat()];
+  return {
+    tous: true,
+    gestion,
+    mod: gestion || (s.mod_roles ?? []).some(r => has(member, r)),
+    ticket: gestion || ticketRoles.some(r => has(member, r)),
+    journal: (s.audit_readers ?? []).some(r => has(member, r)),
+  };
+}
+
+export default {
+  data: new SlashCommandBuilder()
+    .setName('aide')
+    .setDescription('Liste des commandes que tu peux utiliser'),
+
+  async execute(interaction) {
+    const levels = levelsOf(interaction.member, interaction.guildId);
+    const visible = SECTIONS.filter(sec => levels[sec.level]);
+    const embed = new EmbedBuilder()
+      .setColor(0x5865f2)
+      .setAuthor({ name: interaction.guild.name, iconURL: interaction.guild.iconURL() ?? undefined })
+      .setTitle('❓ Aide — tes commandes')
+      .setDescription(levels.gestion ? 'Tu as accès à **toutes** les commandes du bot.' : 'Voici les commandes auxquelles **tu** as accès.')
+      .addFields(visible.map(sec => ({ name: sec.title, value: sec.lines.join('\n') })))
+      .setFooter({ text: 'Tape / puis le nom de la commande pour voir ses options' });
+    return interaction.reply({ embeds: [embed], ...EPHEMERAL });
+  },
+};

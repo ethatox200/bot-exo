@@ -1,0 +1,259 @@
+import { getEvents, getSettings } from './db.js';
+import { classify, drugName } from './parser.js';
+import { getPrices, priceFor } from './prices.js';
+import { getHeists, getHeistPay } from './heists.js';
+
+const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
+
+/**
+ * Drogue encore "en main" à la fin d'une fenêtre : { "joueur|drogue" -> Map(pureté -> quantité) }.
+ * Retraits normaux - dépôts, sur la fenêtre donnée (les gros mouvements sont ignorés).
+ */
+function buildCarry(events, s) {
+  const carry = new Map();
+  for (const e of events) {
+    if (e.override === 'ignorer' || e.override === 'appro' || classify(e.item) !== 'drogue') continue;
+    const key = `${e.player}|${drugName(e.item)}`;
+    if (!carry.has(key)) carry.set(key, new Map());
+    const m = carry.get(key);
+    const pur = purityOf(e.item);
+    if (e.action === 'retrait') {
+      if (e.qty < s.restock_threshold) m.set(pur, (m.get(pur) ?? 0) + e.qty);
+    } else {
+      let left = e.qty;
+      for (const k of [pur, ...[...m.keys()].filter(x => x !== pur)]) {
+        const n = Math.min(left, m.get(k) ?? 0);
+        m.set(k, (m.get(k) ?? 0) - n);
+        left -= n;
+      }
+    }
+  }
+  return carry;
+}
+
+/**
+ * Recalcule tout le bilan de la période à partir des logs enregistrés.
+ *
+ * Règles :
+ *  - Retrait normal           -> la personne part vendre (compté dans "pris").
+ *  - Retrait >= seuil          -> mouvement de stock, pas compté.
+ *  - Dépôts d'une même personne, même drogue, faits dans un intervalle
+ *    de X min et dont le total >= seuil -> réappro (pas compté comme invendu).
+ *  - Dépôt normal              -> invendus, dans la limite de ce qu'il avait en main ;
+ *                                 le surplus est compté comme réappro.
+ *  - Vendu = pris - rendu.
+ *  - Les corrections manuelles (/corriger) passent avant tout.
+ */
+export function computeStats(guildId, { since, until } = {}) {
+  const s = getSettings(guildId);
+  const start = since ?? s.period_start;
+  const events = getEvents(guildId, start, until);
+  const windowMs = s.restock_window_min * 60_000;
+  const prices = getPrices(guildId);
+
+  const players = new Map();
+  const getPlayer = (name) => {
+    if (!players.has(name)) {
+      players.set(name, {
+        name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
+        atm: 0, superette: 0, heistMoney: 0, heistPay: 0, // braquages déclarés (/atm, /superette)
+      });
+    }
+    return players.get(name);
+  };
+  const getDrug = (p, item) => {
+    if (!p.drugs.has(item)) {
+      p.drugs.set(item, {
+        item, taken: 0, returned: 0, restocked: 0, moved: 0, inHand: 0, sold: 0,
+        purities: new Map(), // "99" -> { purity, rawItem, taken, returned, inHand, sold }
+      });
+    }
+    return p.drugs.get(item);
+  };
+  const getPurity = (d, rawItem) => {
+    const purity = purityOf(rawItem);
+    if (!d.purities.has(purity)) {
+      d.purities.set(purity, { purity, rawItem, taken: 0, returned: 0, inHand: 0, sold: 0 });
+    }
+    return d.purities.get(purity);
+  };
+
+  const drugEvents = [];
+  for (const e of events) {
+    if (e.override === 'ignorer') continue;
+    const cat = classify(e.item);
+    if (cat === 'argent') {
+      const p = getPlayer(e.player);
+      if (e.action === 'depot') p.cashIn += e.qty;
+      else p.cashOut += e.qty;
+    } else if (cat === 'drogue') {
+      drugEvents.push({ ...e, rawItem: e.item, item: drugName(e.item) });
+    }
+  }
+
+  // ↔️ Sortie puis remise EXACTE quasi immédiate (même joueur, même item, même quantité, < 30 s) = neutre :
+  // quelqu'un qui manipule le coffre (photos, inventaire, erreur), ni vente ni réappro.
+  // (30 s seulement : un vrai dépôt de réappro arrive plus tard et ne doit pas être "mangé")
+  const neutral = new Set();
+  for (const r of drugEvents) {
+    if (r.action !== 'retrait' || r.override || neutral.has(r.message_id)) continue;
+    const d = drugEvents.find(e => e.action === 'depot' && !e.override && !neutral.has(e.message_id)
+      && e.player === r.player && e.rawItem === r.rawItem && e.qty === r.qty
+      && e.ts >= r.ts && e.ts - r.ts <= 30_000);
+    if (d) { neutral.add(r.message_id); neutral.add(d.message_id); }
+  }
+  if (neutral.size) {
+    for (let i = drugEvents.length - 1; i >= 0; i--) if (neutral.has(drugEvents[i].message_id)) drugEvents.splice(i, 1);
+  }
+
+  // Détection automatique des réappros / gros mouvements
+  const bulk = new Set();
+  const depositGroups = new Map();
+  for (const e of drugEvents) {
+    if (e.action === 'retrait') {
+      if (e.qty >= s.restock_threshold) bulk.add(e.message_id);
+      continue;
+    }
+    const key = `${e.player}|${e.item}`;
+    if (!depositGroups.has(key)) depositGroups.set(key, []);
+    depositGroups.get(key).push(e);
+  }
+  // Séries de dépôts : les dépôts s'enchaînent tant qu'il y a moins de X min entre deux dépôts.
+  // Si une série totalise >= seuil (ex : 300), TOUTE la série est une réappro
+  // (fonctionne pour 1 tonne déposée en 15 fois sur 20 min, tant qu'il n'y a pas de grosse pause).
+  for (const list of depositGroups.values()) {
+    let series = [];
+    const flush = () => {
+      if (series.reduce((sum, e) => sum + e.qty, 0) >= s.restock_threshold) series.forEach(e => bulk.add(e.message_id));
+      series = [];
+    };
+    for (const e of list) {
+      if (series.length && e.ts - series.at(-1).ts > windowMs) flush();
+      series.push(e);
+    }
+    flush();
+  }
+
+  // ↔️ Sens inverse : dépôt puis reprise EXACTE (< 2 min) = neutre (posé puis repris, erreur, déplacement).
+  // Jamais sur un dépôt de réappro (sinon un vendeur qui prend 70 pendant sa réappro perdrait ses ventes).
+  const neutral2 = new Set();
+  for (const d of drugEvents) {
+    if (d.action !== 'depot' || d.override || bulk.has(d.message_id) || neutral2.has(d.message_id)) continue;
+    const r = drugEvents.find(e => e.action === 'retrait' && !e.override && !neutral2.has(e.message_id)
+      && e.player === d.player && e.rawItem === d.rawItem && e.qty === d.qty
+      && e.ts >= d.ts && e.ts - d.ts <= 2 * 60_000);
+    if (r) { neutral2.add(d.message_id); neutral2.add(r.message_id); }
+  }
+  if (neutral2.size) {
+    for (let i = drugEvents.length - 1; i >= 0; i--) if (neutral2.has(drugEvents[i].message_id)) drugEvents.splice(i, 1);
+  }
+
+  // Report : drogue prise dans les X h AVANT le début de la période et pas encore rendue.
+  // Si elle est rendue pendant cette période, elle est déduite ici (elle avait été comptée vendue avant).
+  const carry = start > 0 && s.carry_hours > 0
+    ? buildCarry(getEvents(guildId, start - s.carry_hours * 3_600_000, start), s)
+    : new Map();
+
+  // Rejoue les événements dans l'ordre
+  for (const e of drugEvents) {
+    const p = getPlayer(e.player);
+    const d = getDrug(p, e.item);
+    const isBulk = e.override === 'appro' || (e.override !== 'normal' && bulk.has(e.message_id));
+
+    if (e.action === 'retrait') {
+      if (isBulk) {
+        d.moved += e.qty;
+        p.moves.push(e);
+      } else {
+        d.taken += e.qty;
+        d.inHand += e.qty;
+        const v = getPurity(d, e.rawItem);
+        v.taken += e.qty;
+        v.inHand += e.qty;
+      }
+    } else if (isBulk) {
+      d.restocked += e.qty;
+      p.restocks.push({ ...e });
+    } else {
+      const back = Math.min(e.qty, d.inHand);
+      d.returned += back;
+      d.inHand -= back;
+      // Les invendus sont déduits de la même pureté en priorité, puis des autres
+      let left = back;
+      const same = getPurity(d, e.rawItem);
+      for (const v of [same, ...[...d.purities.values()].filter(x => x !== same)]) {
+        const n = Math.min(left, v.inHand);
+        v.returned += n;
+        v.inHand -= n;
+        left -= n;
+        if (!left) break;
+      }
+      let extra = e.qty - back;
+      // Surplus : d'abord la drogue en main reportée de la période précédente
+      const carried = carry.get(`${e.player}|${e.item}`);
+      if (extra > 0 && carried) {
+        const purity = purityOf(e.rawItem);
+        const order = [purity, ...[...carried.keys()].filter(k => k !== purity)];
+        for (const pur of order) {
+          const n = Math.min(extra, carried.get(pur) ?? 0);
+          if (!n) continue;
+          carried.set(pur, carried.get(pur) - n);
+          const v = getPurity(d, `${e.item} À ${pur}`);
+          v.returned += n;
+          d.returned += n;
+          d.carryReturned = (d.carryReturned ?? 0) + n;
+          extra -= n;
+          if (!extra) break;
+        }
+      }
+      if (extra > 0) {
+        d.restocked += extra;
+        p.restocks.push({ ...e, qty: extra, partial: true });
+      }
+    }
+  }
+
+  // 🏧 / 🏪 Braquages déclarés : +X $ de salaire chacun (rangés sur la ligne du nom RP lié)
+  const pay = getHeistPay(guildId);
+  for (const h of getHeists(guildId, start, until)) {
+    const existing = [...players.keys()].find(k => k.toLowerCase() === h.name.toLowerCase());
+    const p = getPlayer(existing ?? h.name);
+    p[h.type] += 1;
+    p.heistMoney += h.amount;
+    p.heistPay += pay[h.type] ?? 0;
+  }
+
+  // Argent attendu = pour chaque pureté, unités vendues x prix de cette pureté
+  for (const p of players.values()) {
+    p.totalSold = 0;
+    p.expectedMin = 0;
+    p.expectedMax = 0;
+    p.unpricedSold = 0;
+    for (const d of p.drugs.values()) {
+      d.sold = d.taken - d.returned;
+      p.totalSold += d.sold;
+      for (const v of d.purities.values()) {
+        v.sold = v.taken - v.returned;
+        if (v.sold <= 0) continue;
+        const price = priceFor(prices, d.item, v.rawItem);
+        if (price) {
+          p.expectedMin += v.sold * price[0];
+          p.expectedMax += v.sold * price[1];
+        } else {
+          p.unpricedSold += v.sold;
+        }
+      }
+    }
+    p.salary = p.totalSold * s.salary_per_unit + p.heistPay;
+    // Les prix sont aléatoires : on ne signale que les cas flagrants,
+    // quand l'argent ramené est sous X % du minimum possible (défaut 50 %).
+    p.suspicious = p.expectedMin > 0 && p.cashIn < p.expectedMin * (s.money_check_percent / 100);
+    p.missing = p.suspicious ? p.expectedMin - p.cashIn : 0;
+  }
+
+  return {
+    settings: s,
+    eventCount: events.length,
+    players: [...players.values()].sort((a, b) => b.salary - a.salary || b.totalSold - a.totalSold || b.cashIn - a.cashIn),
+  };
+}

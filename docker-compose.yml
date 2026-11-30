@@ -1,0 +1,18 @@
+# Lancement :  docker compose up -d --build
+# Logs :       docker compose logs -f
+# Arrêt :      docker compose down
+services:
+  mbc-bot:
+    build: .
+    container_name: mbc-bot
+    restart: unless-stopped        # redémarre tout seul (plantage, reboot du serveur)
+    env_file: .env                 # contient DISCORD_TOKEN=...
+    environment:
+      TZ: Europe/Paris
+    volumes:
+      - ./data:/app/data           # base de données + sauvegardes, gardées hors du conteneur
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

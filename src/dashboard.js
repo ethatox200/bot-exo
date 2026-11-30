@@ -1,0 +1,100 @@
+import { EmbedBuilder } from 'discord.js';
+import { computeStats } from './stats.js';
+import { getSettings, setSetting } from './db.js';
+import { fmt, money, time } from './utils.js';
+import { nextBoundary } from './weekly.js';
+import { buildStockEmbed } from './stock.js';
+import { goalLines } from './goals.js';
+
+const MAX_DESC = 3000; // le message contient aussi le cadre du stock (limite Discord : 6000 au total)
+
+/** Construit l'embed compact du tableau de bord (1 ligne par membre). */
+export function buildDashboard(guildId) {
+  const { settings, players } = computeStats(guildId);
+  const goals = goalLines(guildId, {
+    sold: players.reduce((s, p) => s + p.totalSold, 0),
+    cash: players.reduce((s, p) => s + p.cashIn, 0),
+  });
+
+  let totalSold = 0, totalCash = 0, totalSalary = 0, totalRestock = 0;
+  for (const p of players) {
+    totalSold += p.totalSold;
+    totalCash += p.cashIn;
+    totalSalary += p.salary;
+    for (const d of p.drugs.values()) totalRestock += d.restocked;
+  }
+
+  const sellers = players.filter(p => p.totalSold > 0 || p.cashIn > 0 || p.atm || p.superette);
+  const lines = sellers.map((p, i) => {
+    const medal = ['🥇', '🥈', '🥉'][i] ?? `**${i + 1}.**`;
+    const warn = p.suspicious ? ' · ⚠️ **suspect**' : '';
+    const heist = p.atm || p.superette ? ` · ${p.atm ? `🏧 ${p.atm}` : ''}${p.atm && p.superette ? ' ' : ''}${p.superette ? `🏪 ${p.superette}` : ''}` : '';
+    return `${medal} **${p.name}** — 💵 **${money(p.salary)}** · 🌿 vendu ${fmt(p.totalSold)}${heist} · 💰 argent sale ${money(p.cashIn)}${warn}`;
+  });
+
+  let desc = lines.length ? '' : '*Aucune vente pour l\'instant.*';
+  for (let i = 0; i < lines.length; i++) {
+    if (desc.length + lines[i].length + 1 > MAX_DESC) {
+      desc += `\n*… et ${lines.length - i} autre(s) — voir \`/bilan\`*`;
+      break;
+    }
+    desc += (desc ? '\n' : '') + lines[i];
+  }
+
+  return new EmbedBuilder()
+    .setColor(0x2ecc71)
+    .setTitle('📊 Tableau de la semaine')
+    .addFields(
+      { name: '🌿 Total vendu', value: fmt(totalSold), inline: true },
+      { name: '💵 Total salaires', value: money(totalSalary), inline: true },
+      { name: '💰 Argent sale ramené', value: money(totalCash), inline: true },
+      { name: '📦 Réappro', value: fmt(totalRestock), inline: true },
+      { name: '📅 Semaine depuis', value: settings.period_start ? time(settings.period_start) : 'le début', inline: true },
+      {
+        name: '🧾 Clôture',
+        value: settings.weekly.enabled ? time(nextBoundary(settings.weekly.day, settings.weekly.hour), 'R') : 'manuelle',
+        inline: true,
+      },
+    )
+    .setDescription(desc + `\n\n-# Salaire : ${money(settings.salary_per_unit)} / drogue vendue · ⚠️ suspect = argent ramené très inférieur aux ventes (voir /bilan)`)
+    .setFooter({ text: 'Mis à jour automatiquement à chaque log' })
+    .addFields(goals.length ? [{ name: '🎯 Objectifs de la semaine', value: goals.join('\n') }] : [])
+    .setTimestamp();
+}
+
+// Regroupe les mises à jour (plusieurs logs d'affilée = 1 seule modif) pour éviter le rate-limit.
+const pending = new Map();
+const DEBOUNCE_MS = 3000;
+
+export function scheduleDashboardUpdate(client, guildId) {
+  if (!guildId || pending.has(guildId)) return;
+  pending.set(guildId, setTimeout(() => {
+    pending.delete(guildId);
+    updateDashboard(client, guildId).catch(err => console.error('Tableau de bord :', err.message));
+  }, DEBOUNCE_MS));
+}
+
+/** Embeds du tableau : le stock n'y est inclus que s'il n'a pas son propre salon. */
+export function dashboardEmbeds(guildId) {
+  const embeds = [buildDashboard(guildId)];
+  if (!getSettings(guildId).stock_message) embeds.push(buildStockEmbed(guildId));
+  return embeds;
+}
+
+/** Modifie un message suivi ; s'il a été supprimé, on oublie ce réglage. */
+async function editTracked(client, guildId, key, embeds) {
+  const ref = getSettings(guildId)[key];
+  if (!ref) return;
+  const channel = await client.channels.fetch(ref.channelId).catch(() => null);
+  const message = await channel?.messages.fetch(ref.messageId).catch(() => null);
+  if (!message) {
+    setSetting(guildId, key, null);
+    return;
+  }
+  await message.edit({ embeds });
+}
+
+async function updateDashboard(client, guildId) {
+  await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]);
+  await editTracked(client, guildId, 'dashboard', dashboardEmbeds(guildId));
+}

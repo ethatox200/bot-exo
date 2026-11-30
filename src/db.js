@@ -1,0 +1,177 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+
+mkdirSync('data', { recursive: true });
+export const db = new DatabaseSync('data/mbc.db');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS events (
+    message_id TEXT PRIMARY KEY,
+    guild_id   TEXT NOT NULL,
+    ts         INTEGER NOT NULL,
+    player     TEXT NOT NULL,
+    action     TEXT NOT NULL,      -- 'retrait' | 'depot'
+    qty        INTEGER NOT NULL,
+    item       TEXT NOT NULL,
+    override   TEXT                -- NULL | 'appro' | 'normal' | 'ignorer'
+  );
+  CREATE INDEX IF NOT EXISTS idx_events_guild_ts ON events(guild_id, ts);
+
+  CREATE TABLE IF NOT EXISTS tickets (
+    channel_id TEXT PRIMARY KEY,
+    guild_id   TEXT NOT NULL,
+    number     INTEGER NOT NULL,
+    type       TEXT NOT NULL,
+    opener_id  TEXT NOT NULL,
+    claimed_by TEXT,
+    created_at INTEGER NOT NULL,
+    closed_at  INTEGER,
+    closed_by  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_tickets_open ON tickets(guild_id, opener_id, type, closed_at);
+
+  -- Salaires versés : une ligne par joueur et par semaine (period_start = début de la semaine)
+  CREATE TABLE IF NOT EXISTS payments (
+    guild_id     TEXT NOT NULL,
+    period_start INTEGER NOT NULL,
+    player       TEXT NOT NULL,
+    amount       INTEGER NOT NULL,
+    paid_by      TEXT NOT NULL,
+    ts           INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, period_start, player)
+  );
+
+  -- Nom RP -> compte Discord
+  CREATE TABLE IF NOT EXISTS links (
+    guild_id TEXT NOT NULL,
+    player   TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (guild_id, player)
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    guild_id TEXT NOT NULL,
+    key      TEXT NOT NULL,
+    value    TEXT NOT NULL,
+    PRIMARY KEY (guild_id, key)
+  );
+`);
+
+// Migrations (colonnes ajoutées après coup)
+const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name);
+if (!ticketCols.includes('decision')) db.exec('ALTER TABLE tickets ADD COLUMN decision TEXT');
+
+const DEFAULTS = {
+  log_channel: null,
+  manager_role: '1576640303207682119', // rôle qui a accès aux commandes du bot
+  period_start: 0,
+  max_carry: 70,            // ce qu'une personne peut porter sur elle (indicatif)
+  restock_threshold: 300,   // dépôts cumulés >= X sur la fenêtre = réappro (max 70 par dépôt en jeu)
+  restock_window_min: 5,    // fenêtre (minutes) dans laquelle les dépôts sont additionnés
+  salary_per_unit: 10,      // salaire ($) par drogue vendue
+  dashboard: null,          // { channelId, messageId } du tableau de bord auto
+  weekly: { enabled: true, day: 1, hour: 0 }, // clôture auto : jour (0=dimanche, 1=lundi...) + heure (heure du PC)
+  weekly_last_close: null,  // dernière clôture auto effectuée (timestamp)
+  money_check_percent: 50,  // ⚠️ si argent ramené < X % du minimum possible des ventes (0 = désactivé)
+  periods: [],              // semaines clôturées : [{ start, end }]
+  alerts: null,             // { channelId, since, big_withdrawal, low_stock_default, low_stock: {drogue: seuil}, money_hours }
+  alerts_low_state: {},     // drogues actuellement en alerte stock bas
+  alerts_money_done: [],    // retraits déjà signalés (argent pas ramené)
+  tickets: { staffRole: null, roles: {}, categoryId: null, logChannelId: null }, // roles = { type: [roleIds] } // système de tickets
+  voice: null,              // salons vocaux temporaires : { hubId, categoryId, nameTemplate, defaultLimit }
+  automod: null,            // voir AUTOMOD_DEFAULTS (moderation.js)
+  mod_roles: [],            // rôles qui peuvent utiliser /mod et /automod
+  absence_channel: null,    // salon où annoncer les absences
+  goals: {},                // objectifs hebdo : { sales, money }
+  welcome: null,            // { channelId, text, image }
+  weapons: null,            // suivi des armes : { words, alert_qty, alert_minutes }
+  antiraid: null,           // voir ANTIRAID_DEFAULTS (antiraid.js)
+  join_roles: [],           // rôles donnés automatiquement à l'arrivée sur le serveur
+  audit_channel: null,      // salon du journal des actions (/journal)
+  audit_readers: [],        // rôles qui lisent le journal (eux seuls peuvent le déplacer)
+  recruit_roles: { give: [], remove: [] }, // rôles donnés / retirés quand une candidature est acceptée
+  carry_hours: 24,          // drogue prise X h avant une clôture et rendue après = déduite la semaine suivante
+  stock_message: null,      // { channelId, messageId } du message de stock auto (si salon dédié)
+  stock_baseline: {},       // { "Weed Pure À 99": { qty, ts } } : stock réel donné via /stock corriger
+};
+
+export function getSettings(guildId) {
+  const rows = db.prepare('SELECT key, value FROM settings WHERE guild_id = ?').all(guildId);
+  const s = { ...DEFAULTS };
+  for (const r of rows) s[r.key] = JSON.parse(r.value);
+  return s;
+}
+
+export function setSetting(guildId, key, value) {
+  db.prepare(`
+    INSERT INTO settings (guild_id, key, value) VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, key) DO UPDATE SET value = excluded.value
+  `).run(guildId, key, JSON.stringify(value));
+}
+
+/** Retourne true si l'événement est nouveau. */
+export function insertEvent(e) {
+  const res = db.prepare(`
+    INSERT OR IGNORE INTO events (message_id, guild_id, ts, player, action, qty, item)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(e.message_id, e.guild_id, e.ts, e.player, e.action, e.qty, e.item);
+  return res.changes > 0;
+}
+
+export function getEvents(guildId, since = 0, until = Number.MAX_SAFE_INTEGER) {
+  return db.prepare('SELECT * FROM events WHERE guild_id = ? AND ts >= ? AND ts < ? ORDER BY ts, message_id')
+    .all(guildId, since, until);
+}
+
+export function setOverride(guildId, messageId, override) {
+  return db.prepare('UPDATE events SET override = ? WHERE guild_id = ? AND message_id = ?')
+    .run(override, guildId, messageId).changes > 0;
+}
+
+export function searchItems(guildId, query) {
+  return db.prepare(`
+    SELECT DISTINCT item FROM events WHERE guild_id = ? AND item LIKE ? ORDER BY item LIMIT 100
+  `).all(guildId, `%${query}%`).map(r => r.item);
+}
+
+export function lastEventId(guildId) {
+  const id = db.prepare('SELECT message_id FROM events WHERE guild_id = ? ORDER BY ts DESC LIMIT 1').get(guildId)?.message_id;
+  return id ? id.split('#')[0] : null; // "123#1" -> id du message Discord
+}
+
+// ─── Paiements ───
+export function getPayments(guildId, periodStart) {
+  const rows = db.prepare('SELECT * FROM payments WHERE guild_id = ? AND period_start = ?').all(guildId, periodStart);
+  return new Map(rows.map(r => [r.player.toLowerCase(), r]));
+}
+export function addPayment(guildId, periodStart, player, amount, paidBy) {
+  db.prepare(`
+    INSERT INTO payments (guild_id, period_start, player, amount, paid_by, ts) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, period_start, player) DO UPDATE SET amount = excluded.amount, paid_by = excluded.paid_by, ts = excluded.ts
+  `).run(guildId, periodStart, player, amount, paidBy, Date.now());
+}
+export function removePayment(guildId, periodStart, player) {
+  return db.prepare('DELETE FROM payments WHERE guild_id = ? AND period_start = ? AND player = ? COLLATE NOCASE')
+    .run(guildId, periodStart, player).changes > 0;
+}
+
+// ─── Liens nom RP -> Discord ───
+export function getLinks(guildId) {
+  const rows = db.prepare('SELECT player, user_id FROM links WHERE guild_id = ?').all(guildId);
+  return new Map(rows.map(r => [r.player.toLowerCase(), r.user_id]));
+}
+export function setLink(guildId, player, userId) {
+  db.prepare(`
+    INSERT INTO links (guild_id, player, user_id) VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, player) DO UPDATE SET user_id = excluded.user_id
+  `).run(guildId, player, userId);
+}
+export function removeLink(guildId, player) {
+  return db.prepare('DELETE FROM links WHERE guild_id = ? AND player = ? COLLATE NOCASE').run(guildId, player).changes > 0;
+}
+
+export function searchPlayers(guildId, query) {
+  return db.prepare(`
+    SELECT DISTINCT player FROM events WHERE guild_id = ? AND player LIKE ? ORDER BY player LIMIT 25
+  `).all(guildId, `%${query}%`).map(r => r.player);
+}

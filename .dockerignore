@@ -1,0 +1,9 @@
+# Jamais dans l'image : secrets, données, dépendances locales
+.env
+data/
+node_modules/
+npm-debug.log
+.git/
+ecosystem.config.cjs
+Dockerfile
+docker-compose.yml
