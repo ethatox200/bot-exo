@@ -10,6 +10,8 @@ services:
         required: false
     environment:
       TZ: Europe/Paris
+      # Dokploy : la variable de l'onglet "Environment" est injectée ici
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
     volumes:
       # Volume nommé : la base de données et les sauvegardes sont CONSERVÉES
       # entre les déploiements (le code, lui, est re-téléchargé à chaque fois)
