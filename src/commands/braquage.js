@@ -111,6 +111,21 @@ function buildGuide(guild, pay) {
   return { embeds: [embed], components: [row] };
 }
 
+/** Met à jour les montants dans tous les messages explicatifs déjà postés. Retourne le nombre modifié. */
+async function refreshGuides(client, guild, pay) {
+  const kept = [];
+  let updated = 0;
+  for (const ref of getSettings(guild.id).heist_guides ?? []) {
+    const channel = await client.channels.fetch(ref.channelId).catch(() => null);
+    const message = await channel?.messages.fetch(ref.messageId).catch(() => null);
+    if (!message) continue; // message supprimé : on l'oublie
+    await message.edit(buildGuide(guild, pay)).then(() => updated++).catch(() => {});
+    kept.push(ref);
+  }
+  setSetting(guild.id, 'heist_guides', kept);
+  return updated;
+}
+
 const paieCommand = (sc) => {
   sc.setName('paie').setDescription('Salaire donné par action (modifiable à tout moment, staff)');
   for (const [k, t] of Object.entries(HEIST_TYPES)) {
@@ -142,8 +157,10 @@ export default {
       if (!staff) return interaction.reply({ content: '⛔ Réservé au staff.', ...EPHEMERAL });
       const channel = await resolvePostChannel(interaction);
       if (!channel) return;
-      await channel.send(buildGuide(interaction.guild, pay));
-      return interaction.reply({ content: `✅ Message des braquages posté dans ${channel}. Pense à l'épingler !\n-# Si tu changes la paie, reposte-le pour mettre à jour les montants affichés.`, ...EPHEMERAL });
+      const msg = await channel.send(buildGuide(interaction.guild, pay));
+      // Mémorisé pour mettre à jour les montants automatiquement quand la paie change
+      setSetting(gid, 'heist_guides', [...(s.heist_guides ?? []), { channelId: channel.id, messageId: msg.id }].slice(-10));
+      return interaction.reply({ content: `✅ Message des braquages posté dans ${channel}. Pense à l'épingler !\n-# Les montants se mettront à jour tout seuls quand tu changes la paie.`, ...EPHEMERAL });
     }
 
     if (sub === 'recap') {
@@ -189,9 +206,13 @@ export default {
         const v = interaction.options.getInteger(k);
         if (v !== null) { p[k] = v; changed++; }
       }
-      if (changed) setSetting(gid, 'heist_pay', p);
+      let updated = 0;
+      if (changed) {
+        setSetting(gid, 'heist_pay', p);
+        updated = await refreshGuides(interaction.client, interaction.guild, p);
+      }
       return interaction.reply({
-        content: `💵 **Salaire par action** ${changed ? '(mis à jour, appliqué immédiatement aux salaires de la semaine)' : ''} :\n${Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} ${t.label} : **${money(p[k])}**`).join('\n')}${changed ? '\n-# Pense à reposter `/braquages guide` pour mettre à jour les montants affichés.' : ''}`,
+        content: `💵 **Salaire par action** ${changed ? '(mis à jour, appliqué immédiatement aux salaires de la semaine)' : ''} :\n${Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} ${t.label} : **${money(p[k])}**`).join('\n')}${updated ? `\n-# 📌 ${updated} message(s) explicatif(s) mis à jour automatiquement.` : ''}`,
         ...EPHEMERAL,
       });
     }
