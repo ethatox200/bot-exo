@@ -85,6 +85,7 @@ const SECTIONS = [
       '`/ticket config|categorie|roles|roles-tous|recrutement-roles|panneau`',
       '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil',
       '`/absence guide|salon` — message explicatif / annonces des absences',
+      '`/sauvegarde telecharger|restaurer` — copie de la base / restaurer une base (le bot redémarre)',
     ],
   },
   {

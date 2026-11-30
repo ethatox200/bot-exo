@@ -1,7 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 
 mkdirSync('data', { recursive: true });
+
+// 📥 Restauration (/sauvegarde restaurer) : la base envoyée attend dans data/restore-pending.db.
+// Au démarrage, l'ancienne base est mise de côté dans data/backups/ puis remplacée.
+if (existsSync('data/restore-pending.db')) {
+  mkdirSync('data/backups', { recursive: true });
+  if (existsSync('data/mbc.db')) {
+    renameSync('data/mbc.db', `data/backups/mbc-avant-restauration-${Date.now()}.db`);
+  }
+  renameSync('data/restore-pending.db', 'data/mbc.db');
+  console.log('📥 Base restaurée depuis la sauvegarde envoyée');
+}
+
 export const db = new DatabaseSync('data/mbc.db');
 
 db.exec(`

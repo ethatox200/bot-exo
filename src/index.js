@@ -115,6 +115,9 @@ function hasAccess(interaction) {
   if (interaction.commandName === 'journal' && settings.audit_readers.length) {
     return settings.audit_readers.some(r => memberHasRole(interaction.member, r));
   }
+  // /sauvegarde : aussi le propriétaire du serveur (utile si la base est vide / rôle pas encore configuré)
+  if (interaction.commandName === 'sauvegarde' && interaction.guild?.ownerId === interaction.user.id) return true;
+
   // /aide : tout le monde (elle n'affiche que les commandes accessibles)
   if (interaction.commandName === 'aide') return true;
 
