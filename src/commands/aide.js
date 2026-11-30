@@ -17,7 +17,7 @@ const SECTIONS = [
       '`/absence declarer` — déclarer une absence (ou le bouton dans le salon absences)',
       '`/absence mes-absences` — voir tes absences',
       '`/absence annuler` — annuler une absence',
-      '`/atm montant:` · `/superette montant:` — déclarer un ATM / une supérette (+300 $ de salaire)',
+      '`/atm` · `/superette` · `/cambriolage` `montant:` — déclarer un braquage (+ salaire)',
       '`/braquages recap` — récap de la semaine · `/braquages annuler` — annuler une erreur',
       '`/aide` — cette aide',
     ],

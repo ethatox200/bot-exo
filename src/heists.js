@@ -13,12 +13,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_heists_guild_ts ON heists(guild_id, ts);
 `);
 
+// Pour ajouter un type : une ligne ici + une ligne dans commands/index.js
 export const HEIST_TYPES = {
-  atm: { label: 'ATM', emoji: '🏧' },
-  superette: { label: 'Supérette', emoji: '🏪' },
+  atm: { label: 'ATM', emoji: '🏧', article: 'un ATM', feminine: false },
+  superette: { label: 'Supérette', emoji: '🏪', article: 'une supérette', feminine: true },
+  cambriolage: { label: 'Cambriolage', emoji: '🏠', article: 'un cambriolage', feminine: false },
 };
 
-export const getHeistPay = (guildId) => ({ atm: 300, superette: 300, ...(getSettings(guildId).heist_pay ?? {}) });
+/** Salaire ($) par action, modifiable avec /braquages paie (défaut 300 $ chacun). */
+export const getHeistPay = (guildId) => ({
+  ...Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 300])),
+  ...(getSettings(guildId).heist_pay ?? {}),
+});
+
+/** "🏧 2 · 🏪 1 · 🏠 3" (seulement les types > 0) */
+export const heistCounts = (obj) => Object.entries(HEIST_TYPES)
+  .filter(([k]) => obj[k]).map(([k, t]) => `${t.emoji} ${obj[k]}`).join(' · ');
 
 /** Nom à utiliser pour un membre : son nom RP lié (/lier), sinon son pseudo Discord. */
 export function nameFor(guildId, userId, fallback) {

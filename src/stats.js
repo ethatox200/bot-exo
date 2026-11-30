@@ -1,7 +1,7 @@
 import { getEvents, getSettings } from './db.js';
 import { classify, drugName } from './parser.js';
 import { getPrices, priceFor } from './prices.js';
-import { getHeists, getHeistPay } from './heists.js';
+import { getHeists, getHeistPay, HEIST_TYPES } from './heists.js';
 
 const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
 
@@ -56,7 +56,8 @@ export function computeStats(guildId, { since, until } = {}) {
     if (!players.has(name)) {
       players.set(name, {
         name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
-        atm: 0, superette: 0, heistMoney: 0, heistPay: 0, // braquages déclarés (/atm, /superette)
+        heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
+        ...Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 0])),
       });
     }
     return players.get(name);
@@ -218,7 +219,8 @@ export function computeStats(guildId, { since, until } = {}) {
   for (const h of getHeists(guildId, start, until)) {
     const existing = [...players.keys()].find(k => k.toLowerCase() === h.name.toLowerCase());
     const p = getPlayer(existing ?? h.name);
-    p[h.type] += 1;
+    p[h.type] = (p[h.type] ?? 0) + 1;
+    p.heistCount += 1;
     p.heistMoney += h.amount;
     p.heistPay += pay[h.type] ?? 0;
   }

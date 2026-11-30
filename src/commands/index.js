@@ -26,10 +26,10 @@ import bienvenue from './bienvenue.js';
 import aide from './aide.js';
 import armes from './armes.js';
 import antiraid from './antiraid.js';
-import braquages, { atm, superette } from './braquage.js';
+import braquages, { atm, superette, cambriolage } from './braquage.js';
 import sanction from './sanction.js';
 import sauvegarde from './sauvegarde.js';
 
 export const commands = new Map(
-  [config, scan, bilan, joueur, corriger, periode, tableau, stock, historique, alertes, prix, ticket, candidature, payer, lier, sondage, journal, vocal, mod, automod, absence, membre, objectif, event, bienvenue, aide, armes, antiraid, braquages, atm, superette, sanction, sauvegarde].map(c => [c.data.name, c]),
+  [config, scan, bilan, joueur, corriger, periode, tableau, stock, historique, alertes, prix, ticket, candidature, payer, lier, sondage, journal, vocal, mod, automod, absence, membre, objectif, event, bienvenue, aide, armes, antiraid, braquages, atm, superette, cambriolage, sanction, sauvegarde].map(c => [c.data.name, c]),
 );

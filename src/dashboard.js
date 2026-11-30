@@ -5,6 +5,7 @@ import { fmt, money, time } from './utils.js';
 import { nextBoundary } from './weekly.js';
 import { buildStockEmbed } from './stock.js';
 import { goalLines } from './goals.js';
+import { heistCounts } from './heists.js';
 
 const MAX_DESC = 3000; // le message contient aussi le cadre du stock (limite Discord : 6000 au total)
 
@@ -24,11 +25,11 @@ export function buildDashboard(guildId) {
     for (const d of p.drugs.values()) totalRestock += d.restocked;
   }
 
-  const sellers = players.filter(p => p.totalSold > 0 || p.cashIn > 0 || p.atm || p.superette);
+  const sellers = players.filter(p => p.totalSold > 0 || p.cashIn > 0 || p.heistCount);
   const lines = sellers.map((p, i) => {
     const medal = ['🥇', '🥈', '🥉'][i] ?? `**${i + 1}.**`;
     const warn = p.suspicious ? ' · ⚠️ **suspect**' : '';
-    const heist = p.atm || p.superette ? ` · ${p.atm ? `🏧 ${p.atm}` : ''}${p.atm && p.superette ? ' ' : ''}${p.superette ? `🏪 ${p.superette}` : ''}` : '';
+    const heist = p.heistCount ? ` · ${heistCounts(p)}` : '';
     return `${medal} **${p.name}** — 💵 **${money(p.salary)}** · 🌿 vendu ${fmt(p.totalSold)}${heist} · 💰 argent sale ${money(p.cashIn)}${warn}`;
   });
 

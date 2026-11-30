@@ -1,5 +1,6 @@
 import { computeStats } from './stats.js';
 import { getPayments, getLinks } from './db.js';
+import { heistCounts } from './heists.js';
 import { buildEmbeds, fmt, money, time } from './utils.js';
 
 /** Puretés d'une drogue, de la plus haute à la plus basse. */
@@ -61,7 +62,7 @@ export function buildReport(guildId, title = '📊 Bilan', { since, until } = {}
     }
     const check = moneyCheck(p);
     if (check) lines.push(`└ ${check}`);
-    if (p.atm || p.superette) lines.push(`└ 🏧 ${p.atm} ATM · 🏪 ${p.superette} supérette · ${money(p.heistMoney)} récupérés · **+${money(p.heistPay)}** de salaire`);
+    if (p.heistCount) lines.push(`└ ${heistCounts(p)} · ${money(p.heistMoney)} récupérés · **+${money(p.heistPay)}** de salaire`);
     if (p.restocks.length) lines.push(`└ 📦 ${p.restocks.length} dépôt(s) de réappro`);
     return lines.join('\n');
   });
