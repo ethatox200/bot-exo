@@ -74,7 +74,8 @@ const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map(c => c.nam
 if (!ticketCols.includes('decision')) db.exec('ALTER TABLE tickets ADD COLUMN decision TEXT');
 
 const DEFAULTS = {
-  log_channel: null,
+  // ⚙️ Réglages du serveur MBC par défaut (utilisés si la base est vide, ex : nouvel hébergement)
+  log_channel: '1576434280161353839',
   manager_role: '1576640303207682119', // rôle qui a accès aux commandes du bot
   period_start: 0,
   max_carry: 70,            // ce qu'une personne peut porter sur elle (indicatif)
@@ -92,21 +93,23 @@ const DEFAULTS = {
   alerts_low_state: {},     // drogues actuellement en alerte stock bas
   alerts_money_done: [],    // retraits déjà signalés (argent pas ramené)
   tickets: { staffRole: null, roles: {}, categoryId: null, logChannelId: null }, // roles = { type: [roleIds] } // système de tickets
-  voice: null,              // salons vocaux temporaires : { hubId, categoryId, nameTemplate, defaultLimit }
+  voice: { hubId: '1576666077029728457', categoryId: '1576430622757363813' },            // salons vocaux temporaires : { hubId, categoryId, nameTemplate, defaultLimit }
   automod: null,            // voir AUTOMOD_DEFAULTS (moderation.js)
-  mod_roles: [],            // rôles qui peuvent utiliser /mod et /automod
-  absence_channel: null,    // salon où annoncer les absences
+  mod_roles: ['1576611597625856110', '1576609417917497485', '1576419498741731448'],          // rôles qui peuvent utiliser /mod et /automod
+  absence_channel: '1576432108178767983',  // salon où annoncer les absences
   goals: {},                // objectifs hebdo : { sales, money }
-  welcome: null,            // { channelId, text, image }
+  welcome: { channelId: '1576431003751288992' }, // { channelId, text, image }
   weapons: null,            // suivi des armes : { words, alert_qty, alert_minutes }
   antiraid: null,           // voir ANTIRAID_DEFAULTS (antiraid.js)
-  join_roles: [],           // rôles donnés automatiquement à l'arrivée sur le serveur
+  join_roles: ['1576425405123133590'], // Citoyen         // rôles donnés automatiquement à l'arrivée sur le serveur
   audit_channel: null,      // salon du journal des actions (/journal)
   audit_readers: [],        // rôles qui lisent le journal (eux seuls peuvent le déplacer)
-  recruit_roles: { give: [], remove: [] }, // rôles donnés / retirés quand une candidature est acceptée
+  recruit_roles: { give: ['1576608921550856363'], remove: ['1576425405123133590'] }, // rôles donnés / retirés quand une candidature est acceptée
   carry_hours: 24,          // drogue prise X h avant une clôture et rendue après = déduite la semaine suivante
   stock_message: null,      // { channelId, messageId } du message de stock auto (si salon dédié)
   stock_baseline: {},       // { "Weed Pure À 99": { qty, ts } } : stock réel donné via /stock corriger
+  sanction_channel: '1576434232727830729',
+  sanction_roles: ['1576663305207152790', '1576663367156891811', '1576663693738119248'], // Sanction 1 / 2 / 3
 };
 
 export function getSettings(guildId) {
@@ -194,4 +197,11 @@ export function searchPlayers(guildId, query) {
   return db.prepare(`
     SELECT DISTINCT player FROM events WHERE guild_id = ? AND player LIKE ? ORDER BY player LIMIT 25
   `).all(guildId, `%${query}%`).map(r => r.player);
+}
+
+// Migration unique : fenêtre de réappro passée de 5 à 15 min (une base restaurée gardait 5)
+for (const { guild_id } of db.prepare("SELECT guild_id FROM settings WHERE key = 'restock_window_min' AND value = '5'").all()) {
+  if (db.prepare("SELECT 1 FROM settings WHERE guild_id = ? AND key = 'migr_window15'").get(guild_id)) continue;
+  setSetting(guild_id, 'restock_window_min', 15);
+  setSetting(guild_id, 'migr_window15', true);
 }

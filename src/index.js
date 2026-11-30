@@ -11,7 +11,7 @@ import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
 import { handleStockInventory } from './commands/stock.js';
 import { automodCheck } from './moderation.js';
-import { onMemberJoin } from './antiraid.js';
+import { getAntiraid, isRaid, onMemberJoin } from './antiraid.js';
 import { handleEventInteraction, startEventScheduler } from './events.js';
 import { sendWelcome } from './commands/bienvenue.js';
 import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from './commands/absence.js';
@@ -77,10 +77,11 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
 // 👤 Rôle automatique à l'arrivée
 client.on(Events.GuildMemberAdd, async (member) => {
   if (member.user.bot) return;
-  // 🚨 Anti-raid d'abord : pas de bienvenue pour les arrivées suspectes / expulsées
+  // 🚨 Anti-raid d'abord : pas de bienvenue pour les arrivées expulsées
   const suspicious = await onMemberJoin(member).catch(err => { console.error('Anti-raid :', err.message); return false; });
-  if (suspicious && !member.guild.members.cache.has(member.id)) return; // expulsé
-  if (!suspicious) sendWelcome(member).catch(() => {});
+  const ar = getAntiraid(member.guild.id);
+  if (suspicious && (isRaid(member.guild.id) ? ar.action : ar.new_account_action) === 'expulser') return; // expulsé : ni bienvenue ni rôle
+  sendWelcome(member).catch(err => console.error('Bienvenue :', err.message)); // aussi pour les comptes récents (alerte seulement)
   const roles = getSettings(member.guild.id).join_roles;
   if (!roles.length) return;
   await member.roles.add(roles, "Rôle automatique à l'arrivée")
