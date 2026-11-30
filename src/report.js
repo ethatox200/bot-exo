@@ -62,7 +62,7 @@ export function buildReport(guildId, title = '📊 Bilan', { since, until } = {}
     }
     const check = moneyCheck(p);
     if (check) lines.push(`└ ${check}`);
-    if (p.heistCount) lines.push(`└ ${heistCounts(p)} · ${money(p.heistMoney)} récupérés · **+${money(p.heistPay)}** de salaire`);
+    if (p.heistCount) lines.push(`└ ${heistCounts(p)} · **+${money(p.heistPay)}** de salaire`);
     if (p.restocks.length) lines.push(`└ 📦 ${p.restocks.length} dépôt(s) de réappro`);
     return lines.join('\n');
   });

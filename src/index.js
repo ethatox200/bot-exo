@@ -13,6 +13,7 @@ import { onMemberJoin } from './antiraid.js';
 import { handleEventInteraction, startEventScheduler } from './events.js';
 import { sendWelcome } from './commands/bienvenue.js';
 import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from './commands/absence.js';
+import { handleHeistButton } from './commands/braquage.js';
 import { onVoiceStateUpdate, handleVoiceInteraction, cleanupRooms } from './voice.js';
 import { handleTicketInteraction, isTicketStaff, getTicket } from './tickets.js';
 import { EPHEMERAL } from './utils.js';
@@ -162,6 +163,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       .then(() => logAction(client, interaction.guildId, interaction.user, 'a mis à jour **tout l\'inventaire du coffre** (`/stock inventaire`)', 0xe74c3c))
       .then(() => scheduleDashboardUpdate(client, interaction.guildId))
       .catch(err => console.error('Inventaire :', err.message));
+  }
+
+  // Boutons du message des braquages (ouverts à tous)
+  if (interaction.isButton() && interaction.customId.startsWith('heist:')) {
+    return handleHeistButton(interaction).catch(err => console.error('Braquage :', err.message));
   }
 
   // Boutons / formulaire du message « Déclarer une absence » (ouverts à tous)
