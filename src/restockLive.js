@@ -4,6 +4,7 @@ import { classify, drugName } from './parser.js';
 import { fmt, time } from './utils.js';
 import { sendAlert } from './alerts.js';
 import { playerLabel } from './report.js';
+import { cutBetween, getRestockCuts } from './corrections.js';
 
 /**
  * 📦 Suivi EN DIRECT des réappros dans le salon des alertes :
@@ -21,9 +22,10 @@ function currentSeries(guildId, ev, windowMs) {
   const deposits = getEvents(guildId, ev.ts - 6 * 3_600_000, ev.ts + 1)
     .filter(e => e.action === 'depot' && e.override !== 'ignorer' && e.override !== 'normal'
       && classify(e.item) === 'drogue' && drugName(e.item) === drug);
+  const cuts = getRestockCuts(guildId);
   const series = [];
   for (let i = deposits.length - 1; i >= 0; i--) {
-    if (series.length && series[0].ts - deposits[i].ts > windowMs) break;
+    if (series.length && (series[0].ts - deposits[i].ts > windowMs || cutBetween(cuts, deposits[i].ts, series[0].ts, drug))) break;
     series.unshift(deposits[i]);
   }
   return { drug, series };
@@ -86,6 +88,20 @@ async function finish(guildId, st) {
   active.delete(`${guildId}|${st.drug}`);
   await st.message?.edit({ content: null, embeds: [buildEmbed(guildId, st, 'done')] }).catch(() => {});
 }
+
+/** /reappro terminer : clôt les suivis en direct (une drogue ou toutes). Retourne les drogues terminées. */
+export async function finishLive(guildId, drug = null) {
+  const ended = [];
+  for (const st of [...active.values()]) {
+    if (st.guildId !== guildId || (drug && st.drug !== drug)) continue;
+    ended.push(`${st.drug} (${fmt(st.total)})`);
+    await finish(guildId, st);
+  }
+  return ended;
+}
+
+/** Drogues avec une réappro en cours (pour l'autocomplétion). */
+export const activeDrugs = (guildId) => [...active.values()].filter(st => st.guildId === guildId).map(st => st.drug);
 
 /** Toutes les 20 s : avertissement « plus que 2 min », puis fin de réappro. */
 export function startRestockLiveTimer(client) {

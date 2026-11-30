@@ -51,7 +51,7 @@ const SECTIONS = [
       '`/joueur` — détail d\'un nom RP · `/historique` — semaines passées',
       '`/payer membre|tous|statut|annuler` — suivi des salaires versés',
       '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
-      '`/reappro lancer|periode` — déclarer une réappro (les dépôts ne comptent pas dans les ventes)',
+      '`/reappro lancer|periode|terminer` — déclarer / arrêter une réappro (les dépôts ne comptent pas dans les ventes)',
       "`/ajuster ventes|salaire` — corriger à la main les ventes ou le salaire d'un joueur",
       '`/corriger` — reclasser un log · `/scan` — importer l\'historique · `/nouvelle-periode` — clôture manuelle',
     ],

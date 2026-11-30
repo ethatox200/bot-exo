@@ -20,6 +20,24 @@ export function removeRestockWindow(guildId, id) {
   return next.length !== list.length;
 }
 
+// ─── ⏹️ Fin de réappro forcée (/reappro terminer) ──────────────────────────────
+// Une « coupure » sépare les dépôts : ceux d'après ne s'enchaînent plus avec la réappro d'avant.
+export const getRestockCuts = (guildId) => getSettings(guildId).restock_cuts ?? [];
+
+export function addRestockCut(guildId, drug = null) {
+  const now = Date.now();
+  setSetting(guildId, 'restock_cuts', [...getRestockCuts(guildId), { ts: now, drug }].slice(-200));
+  // Les réappros déclarées (/reappro lancer) encore en cours se terminent maintenant
+  const windows = getRestockWindows(guildId).map(w => (w.end > now && w.start <= now && (!drug || !w.player) ? { ...w, end: now } : w));
+  setSetting(guildId, 'restock_windows', windows);
+  return now;
+}
+
+/** Y a-t-il une coupure entre ces deux instants (pour cette drogue) ? */
+export function cutBetween(cuts, fromTs, toTs, drug) {
+  return cuts.some(c => c.ts > fromTs && c.ts <= toTs && (!c.drug || c.drug === drug));
+}
+
 /** Ce dépôt tombe-t-il dans une plage de réappro déclarée ? */
 export function inRestockWindow(windows, event) {
   return windows.some(w => event.ts >= w.start && event.ts <= w.end

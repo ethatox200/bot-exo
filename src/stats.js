@@ -2,7 +2,7 @@ import { getEvents, getSettings } from './db.js';
 import { classify, drugName } from './parser.js';
 import { getPrices, priceFor } from './prices.js';
 import { getHeists, getHeistPay, HEIST_TYPES } from './heists.js';
-import { getAdjustments, getRestockWindows, inRestockWindow } from './corrections.js';
+import { cutBetween, getAdjustments, getRestockCuts, getRestockWindows, inRestockWindow } from './corrections.js';
 
 const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
 
@@ -111,6 +111,7 @@ export function computeStats(guildId, { since, until } = {}) {
 
   // Détection automatique des réappros / gros mouvements
   const bulk = new Set();
+  const cuts = getRestockCuts(guildId); // /reappro terminer
   // Réappros détectées automatiquement (pour les résumés envoyés au staff)
   const restockSeries = new Map();
   const noteSeries = (series, kind) => {
@@ -143,7 +144,7 @@ export function computeStats(guildId, { since, until } = {}) {
       series = [];
     };
     for (const e of list) {
-      if (series.length && e.ts - series.at(-1).ts > windowMs) flush();
+      if (series.length && (e.ts - series.at(-1).ts > windowMs || cutBetween(cuts, series.at(-1).ts, e.ts, e.item))) flush();
       series.push(e);
     }
     flush();
@@ -165,7 +166,7 @@ export function computeStats(guildId, { since, until } = {}) {
         series = [];
       };
       for (const e of list) {
-        if (series.length && e.ts - series.at(-1).ts > windowMs) flush();
+        if (series.length && (e.ts - series.at(-1).ts > windowMs || cutBetween(cuts, series.at(-1).ts, e.ts, e.item))) flush();
         series.push(e);
       }
       flush();

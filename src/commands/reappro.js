@@ -1,6 +1,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { searchPlayers } from '../db.js';
-import { addRestockWindow, getRestockWindows, removeRestockWindow } from '../corrections.js';
+import { addRestockCut, addRestockWindow, getRestockWindows, removeRestockWindow } from '../corrections.js';
+import { activeDrugs, finishLive } from '../restockLive.js';
 import { EPHEMERAL, parseDate, time } from '../utils.js';
 
 const line = (w) => `\`#${w.id}\` ${time(w.start, 'f')} → ${time(w.end, 't')} · ${w.player ? `**${w.player}**` : '**tout le monde**'}${w.reason ? ` · ${w.reason}` : ''}`;
@@ -19,12 +20,19 @@ export default {
       .addStringOption(o => o.setName('date').setDescription('Jour (défaut : aujourd\'hui), ex : 30/11'))
       .addStringOption(o => o.setName('joueur').setDescription('Seulement ce joueur (sinon : tout le monde)').setAutocomplete(true))
       .addStringOption(o => o.setName('raison').setDescription('Raison').setMaxLength(100)))
+    .addSubcommand(sc => sc.setName('terminer').setDescription('Arrête la réappro en cours : les dépôts suivants ne comptent plus en réappro')
+      .addStringOption(o => o.setName('drogue').setDescription('Une seule drogue (sinon : toutes)').setAutocomplete(true)))
     .addSubcommand(sc => sc.setName('liste').setDescription('Réappros déclarées récemment'))
     .addSubcommand(sc => sc.setName('supprimer').setDescription('Supprime une réappro déclarée par erreur')
       .addIntegerOption(o => o.setName('numero').setDescription('Numéro (voir /reappro liste)').setRequired(true))),
 
   async autocomplete(interaction) {
-    await interaction.respond(searchPlayers(interaction.guildId, interaction.options.getFocused()).map(n => ({ name: n, value: n })));
+    const focused = interaction.options.getFocused(true);
+    if (focused.name === 'drogue') {
+      const drugs = activeDrugs(interaction.guildId).filter(d => d.toLowerCase().includes(focused.value.toLowerCase()));
+      return interaction.respond(drugs.slice(0, 25).map(d => ({ name: `${d} (en cours)`, value: d })));
+    }
+    await interaction.respond(searchPlayers(interaction.guildId, focused.value).map(n => ({ name: n, value: n })));
   },
 
   async execute(interaction) {
@@ -54,6 +62,16 @@ export default {
       const id = addRestockWindow(gid, { start, end: end + 59_999, player, reason, by });
       return interaction.reply({
         content: `📦 **Réappro #${id} enregistrée** : ${time(start, 'f')} → ${time(end, 't')} pour ${player ? `**${player}**` : '**tout le monde**'}.\n✅ Les ventes, salaires et le tableau sont **recalculés** : ces dépôts ne comptent plus comme invendus.`,
+      });
+    }
+
+    if (sub === 'terminer') {
+      const drug = interaction.options.getString('drogue')?.trim() || null;
+      addRestockCut(gid, drug);
+      const ended = await finishLive(gid, drug);
+      return interaction.reply({
+        content: `⏹️ **Réappro terminée**${drug ? ` pour **${drug}**` : ''} : les prochains dépôts ${drug ? `de ${drug} ` : 'de drogue '}compteront de nouveau normalement (invendus).${ended.length ? `
+📦 Clôturé : ${ended.join(', ')}` : ''}`,
       });
     }
 
