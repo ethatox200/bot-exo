@@ -62,7 +62,14 @@ export function buildReport(guildId, title = '📊 Bilan', { since, until } = {}
     }
     const check = moneyCheck(p);
     if (check) lines.push(`└ ${check}`);
-    if (p.adjustments?.length) lines.push(`└ ✏️ corrigé à la main : ${p.adjSold ? `${p.adjSold > 0 ? '+' : ''}${fmt(p.adjSold)} vente(s)` : ''}${p.adjSold && p.adjSalary ? ' · ' : ''}${p.adjSalary ? `${p.adjSalary > 0 ? '+' : ''}${money(p.adjSalary)}` : ''} (/ajuster liste)`);
+    if (p.adjustments?.length) {
+      const parts = [
+        p.adjSold ? `${p.adjSold > 0 ? '+' : ''}${fmt(p.adjSold)} vente(s)` : null,
+        p.adjSalary ? `${p.adjSalary > 0 ? '+' : ''}${money(p.adjSalary)} salaire` : null,
+        p.adjCash ? `${p.adjCash > 0 ? '+' : ''}${money(p.adjCash)} argent sale` : null,
+      ].filter(Boolean);
+      if (parts.length) lines.push(`└ ✏️ corrigé à la main : ${parts.join(' · ')} (/ajuster liste)`);
+    }
     if (p.heistCount) lines.push(`└ ${heistCounts(p)} · **+${money(p.heistPay)}** de salaire`);
     if (p.restocks.length) lines.push(`└ 📦 ${p.restocks.length} dépôt(s) de réappro`);
     return lines.join('\n');

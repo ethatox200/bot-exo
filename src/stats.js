@@ -58,7 +58,7 @@ export function computeStats(guildId, { since, until } = {}) {
       players.set(name, {
         name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
-        adjSold: 0, adjSalary: 0, adjustments: [],  // corrections manuelles (/ajuster)
+        adjSold: 0, adjSalary: 0, adjCash: 0, adjustments: [],  // corrections manuelles (/ajuster)
         ...Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 0])),
       });
     }
@@ -264,7 +264,9 @@ export function computeStats(guildId, { since, until } = {}) {
   for (const a of getAdjustments(guildId, start, until ?? Number.MAX_SAFE_INTEGER)) {
     const existing = [...players.keys()].find(k => k.toLowerCase() === a.player.toLowerCase());
     const p = getPlayer(existing ?? a.player);
-    if (a.kind === 'ventes') p.adjSold += a.amount; else p.adjSalary += a.amount;
+    if (a.kind === 'ventes') p.adjSold += a.amount;
+    else if (a.kind === 'argent') { p.adjCash += a.amount; p.cashIn += a.amount; } // argent sale ramené hors coffre
+    else p.adjSalary += a.amount;
     p.adjustments.push(a);
   }
 
@@ -308,10 +310,13 @@ export function computeStats(guildId, { since, until } = {}) {
     p.missing = p.suspicious ? p.expectedMin - p.cashIn : 0;
   }
 
+  const hidden = new Set((s.hidden_players ?? []).map(n => n.toLowerCase()));
   return {
     settings: s,
     eventCount: events.length,
     restockSeries: [...restockSeries.values()],
-    players: [...players.values()].sort((a, b) => b.salary - a.salary || b.totalSold - a.totalSold || b.cashIn - a.cashIn),
+    // 🚫 Joueurs retirés du classement (/classement retirer)
+    players: [...players.values()].filter(p => !hidden.has(p.name.toLowerCase()))
+      .sort((a, b) => b.salary - a.salary || b.totalSold - a.totalSold || b.cashIn - a.cashIn),
   };
 }

@@ -177,10 +177,10 @@ async function replyError(interaction, label, err) {
   else await interaction.reply(msg).catch(() => {});
 }
 
-// 📊 Toute action par bouton / formulaire / menu peut changer des données (braquage, stock, ticket…) :
+// 📊 Toute commande / bouton / formulaire / menu peut changer des données (braquage, stock, ticket…) :
 // on rafraîchit le tableau (regroupé, 3 s après, donc une fois l'action terminée).
 client.on(Events.InteractionCreate, (interaction) => {
-  if (interaction.guildId && (interaction.isButton() || interaction.isModalSubmit() || interaction.isAnySelectMenu())) {
+  if (interaction.guildId && (interaction.isChatInputCommand() || interaction.isButton() || interaction.isModalSubmit() || interaction.isAnySelectMenu())) {
     scheduleDashboardUpdate(client, interaction.guildId);
   }
 });
