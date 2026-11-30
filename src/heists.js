@@ -14,11 +14,12 @@ db.exec(`
 `);
 
 // Pour ajouter un type : une ligne ici + une ligne dans commands/index.js
+// cooldownH = délai entre 2 déclarations du même type par personne (défaut 1 h)
 export const HEIST_TYPES = {
   atm: { label: 'ATM', emoji: '🏧', article: 'un ATM', feminine: false },
   superette: { label: 'Supérette', emoji: '🏪', article: 'une supérette', feminine: true },
   cambriolage: { label: 'Cambriolage', emoji: '🏠', article: 'un cambriolage', feminine: false },
-  gofast: { label: 'Go Fast', emoji: '🚗', article: 'un go fast', feminine: false },
+  gofast: { label: 'Go Fast', emoji: '🚗', article: 'un go fast', feminine: false, cooldownH: 24 },
 };
 
 /** Salaire ($) par action, modifiable avec /braquages paie (défaut 300 $ chacun). */

@@ -5,7 +5,9 @@ import { logAction } from '../audit.js';
 import { EPHEMERAL, money, resolvePostChannel, time } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
-const COOLDOWN_MS = 60 * 60_000; // anti-triche : 1 déclaration du même type / heure / personne
+// Anti-triche : 1 déclaration du même type par personne toutes les X heures (1 h, Go Fast 24 h)
+const cooldownMs = (t) => (t.cooldownH ?? 1) * 3_600_000;
+const cooldownText = (t) => ((t.cooldownH ?? 1) === 1 ? '1 par heure' : `1 toutes les ${t.cooldownH} h`);
 
 /**
  * Déclare un braquage pour le membre (commande OU bouton).
@@ -17,9 +19,9 @@ async function declare(interaction, type, { ephemeral = false } = {}) {
   const pay = getHeistPay(gid);
 
   // Anti-spam
-  const last = getHeists(gid, Date.now() - COOLDOWN_MS).filter(h => h.user_id === interaction.user.id && h.type === type).at(-1);
+  const last = getHeists(gid, Date.now() - cooldownMs(t)).filter(h => h.user_id === interaction.user.id && h.type === type).at(-1);
   if (last) {
-    return interaction.reply({ content: `⏳ Tu as déjà déclaré ${t.article} ${time(last.ts, 'R')}. Maximum **1 par heure** : tu pourras en déclarer un autre ${time(last.ts + COOLDOWN_MS, 'R')}.`, ...EPHEMERAL });
+    return interaction.reply({ content: `⏳ Tu as déjà déclaré ${t.article} ${time(last.ts, 'R')}. Maximum **${cooldownText(t)}** : tu pourras en déclarer un autre ${time(last.ts + cooldownMs(t), 'R')}.`, ...EPHEMERAL });
   }
 
   const name = nameFor(gid, interaction.user.id, interaction.member?.displayName ?? interaction.user.username);
@@ -99,7 +101,7 @@ function buildGuide(guild, pay) {
         name: '⚠️ ┃ À savoir',
         value: [
           '• Une déclaration = **un** braquage réellement fait',
-          '• Maximum **1 par heure** pour chaque type',
+          `• Maximum **1 par heure** pour chaque type${Object.values(HEIST_TYPES).filter(x => (x.cooldownH ?? 1) !== 1).map(x => ` · ${x.emoji} ${x.label} : **${cooldownText(x)}**`).join('')}`,
           '• Fausse déclaration = **sanction**',
           '• Erreur ? `/braquages annuler numero:…`',
         ].join('\n'),
