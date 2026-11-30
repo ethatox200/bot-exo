@@ -113,7 +113,7 @@ function buildGuide(guild, pay) {
 }
 
 /** Met à jour les montants dans tous les messages explicatifs déjà postés. Retourne le nombre modifié. */
-async function refreshGuides(client, guild, pay) {
+export async function refreshGuides(client, guild, pay = getHeistPay(guild.id)) {
   const kept = [];
   let updated = 0;
   for (const ref of getSettings(guild.id).heist_guides ?? []) {

@@ -15,7 +15,7 @@ import { onMemberJoin } from './antiraid.js';
 import { handleEventInteraction, startEventScheduler } from './events.js';
 import { sendWelcome } from './commands/bienvenue.js';
 import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from './commands/absence.js';
-import { handleHeistButton } from './commands/braquage.js';
+import { handleHeistButton, refreshGuides } from './commands/braquage.js';
 import { onVoiceStateUpdate, handleVoiceInteraction, cleanupRooms } from './voice.js';
 import { handleTicketInteraction, isTicketStaff, getTicket } from './tickets.js';
 import { EPHEMERAL } from './utils.js';
@@ -55,6 +55,8 @@ client.once(Events.ClientReady, async (c) => {
   startLogWatchdog(client);   // relit les derniers logs toutes les 2 min
   startEventScheduler(client);
   cleanupRooms(client).catch(err => console.error('Nettoyage vocaux :', err.message));
+  // Messages guide des braquages : boutons et montants toujours à jour (ex : nouveau type ajouté)
+  for (const guild of c.guilds.cache.values()) refreshGuides(client, guild).catch(err => console.error('Guide braquages :', err.message));
 });
 
 client.on(Events.GuildCreate, registerCommands);
