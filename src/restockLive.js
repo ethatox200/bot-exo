@@ -93,7 +93,7 @@ async function finish(guildId, st) {
 export async function finishLive(guildId, drug = null) {
   const ended = [];
   for (const st of [...active.values()]) {
-    if (st.guildId !== guildId || (drug && st.drug !== drug)) continue;
+    if (st.guildId !== guildId || (drug && st.drug.toLowerCase() !== drug.toLowerCase())) continue;
     ended.push(`${st.drug} (${fmt(st.total)})`);
     await finish(guildId, st);
   }

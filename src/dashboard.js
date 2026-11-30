@@ -111,6 +111,7 @@ async function editTracked(client, guildId, key, embeds) {
 }
 
 async function updateDashboard(client, guildId) {
-  await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]);
+  // L'un qui plante ne doit pas bloquer l'autre
+  await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]).catch(err => console.error('Stock auto :', err.message));
   await editTracked(client, guildId, 'dashboard', dashboardEmbeds(guildId));
 }

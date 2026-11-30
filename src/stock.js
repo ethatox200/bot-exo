@@ -132,20 +132,14 @@ export function buildStockEmbed(guildId) {
     .setFooter({ text: 'Mis à jour à chaque log' })
     .setTimestamp();
 
-  if (weapons.length) {
-    embed.addFields({ name: '🔫 Armes & munitions', value: cut(weapons.map(w => `${fmt(w.qty)}x ${w.name}`).join('\n'), 1000), inline: true });
-  }
-  if (heist.length) {
-    embed.addFields({ name: '🧰 Matériel de braquage', value: cut(heist.map(h => `${fmt(h.qty)}x ${h.name}`).join('\n'), 1000), inline: true });
-  }
-  if (food.length) {
-    embed.addFields({ name: '🍔 Nourriture & boissons', value: cut(food.map(f => `${fmt(f.qty)}x ${f.name}`).join('\n'), 1000), inline: true });
-  }
-  if (clothes.length) {
-    embed.addFields({ name: '👕 Vêtements', value: cut(clothes.map(c => `${fmt(c.qty)}x ${c.name}`).join('\n'), 1000), inline: true });
-  }
-  if (others.length) {
-    embed.addFields({ name: '📦 Autres items', value: cut(others.map(o => `${fmt(o.qty)}x ${o.name}`).join('\n'), 1000), inline: true });
+  const sections = [
+    ['🔫 Armes & munitions', weapons], ['🧰 Matériel de braquage', heist], ['🍔 Nourriture & boissons', food],
+    ['👕 Vêtements', clothes], ['📦 Autres items', others],
+  ].filter(([, list]) => list.length);
+  // Discord : 6000 caractères max par message → on partage la place restante entre les catégories
+  const room = Math.floor((5600 - embed.data.description.length - 200) / Math.max(1, sections.length));
+  for (const [name, list] of sections) {
+    embed.addFields({ name, value: cut(list.map(x => `${fmt(x.qty)}x ${x.name}`).join('\n'), Math.max(100, Math.min(1000, room))), inline: true });
   }
   if (!calibrated) {
     embed.addFields({ name: '​', value: '-# Calculé à partir des logs lus. Pour partir du contenu réel : `/stock inventaire`.' });

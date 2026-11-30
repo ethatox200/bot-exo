@@ -88,9 +88,14 @@ export function startEventScheduler(client) {
       const going = rsvps(ev.id).filter(r => r.status !== 'no').map(r => r.user_id);
       const msgUrl = ev.message_id ? `https://discord.com/channels/${ev.guild_id}/${ev.channel_id}/${ev.message_id}` : '';
       await channel?.send({
-        content: `⏰ **${ev.title}** commence ${time(ev.start_ts, 'R')} !\n${going.length ? going.map(id => `<@${id}>`).join(' ') : '*Personne d\'inscrit pour l\'instant.*'}\n${msgUrl}`,
-        allowedMentions: { users: going },
+        content: `⏰ **${ev.title}** commence ${time(ev.start_ts, 'R')} !${going.length ? '' : '\n*Personne d\'inscrit pour l\'instant.*'}\n${msgUrl}`,
+        allowedMentions: { parse: [] },
       }).catch(() => {});
+      // Mentions par paquets (Discord : 2000 caractères et 100 mentions max par message)
+      for (let i = 0; i < going.length; i += 50) {
+        const part = going.slice(i, i + 50);
+        await channel?.send({ content: part.map(id => `<@${id}>`).join(' '), allowedMentions: { users: part } }).catch(() => {});
+      }
       for (const uid of going) {
         const user = await client.users.fetch(uid).catch(() => null);
         await user?.send(`⏰ Rappel : **${ev.title}** commence ${time(ev.start_ts, 'R')} (${time(ev.start_ts, 't')}). ${msgUrl}`).catch(() => {});

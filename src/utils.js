@@ -101,5 +101,7 @@ export async function sendPages(interaction, embeds) {
   const payload = { embeds: [first] };
   if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
   else await interaction.reply(payload);
-  for (const e of rest) await interaction.followUp({ embeds: [e] });
+  // Les pages suivantes restent privées si la réponse l'était
+  const flags = interaction.ephemeral ? MessageFlags.Ephemeral : undefined;
+  for (const e of rest) await interaction.followUp({ embeds: [e], flags });
 }

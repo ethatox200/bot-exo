@@ -49,8 +49,8 @@ async function checkGuild(client, guildId) {
   }
 
   // Récaps de fin de semaine : salon dédié (/config recap), sinon salon du tableau
-  const channelId = s.recap_channel ?? s.dashboard?.channelId;
-  const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
+  let channel = s.recap_channel ? await client.channels.fetch(s.recap_channel).catch(() => null) : null;
+  if (!channel && s.dashboard?.channelId) channel = await client.channels.fetch(s.dashboard.channelId).catch(() => null);
   if (!channel) {
     console.warn(`⚠️ Clôture hebdo impossible sur ${guildId} : aucun salon de récap (/config recap).`);
     return; // on réessaiera à la prochaine vérification

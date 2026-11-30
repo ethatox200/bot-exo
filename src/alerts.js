@@ -126,26 +126,29 @@ async function checkLowStock(client, guildId, a) {
     ...drugs.map(d => ({ name: d.name, total: d.total, threshold: a.low_stock[d.name] ?? a.low_stock_default, icon: '🌿' })),
     ...heistAll.map(h => ({ name: h.name, total: h.qty, threshold: a.low_stock[h.name] ?? a.heist_low_default, icon: '🧰' })),
   ];
+  const toSend = [];
   for (const d of items) {
     const threshold = d.threshold;
     if (!threshold) continue; // null/0 = pas d'alerte
     if (d.total < threshold && !state[d.name]) {
       state[d.name] = true;
       changed = true;
-      await sendAlert(client, guildId, new EmbedBuilder()
+      toSend.push(new EmbedBuilder()
         .setColor(0xe67e22)
         .setTitle(`📉 Stock bas ${d.icon}`)
         .setDescription(`Il ne reste que **${fmt(d.total)}x ${d.name}** dans le coffre.\n-# Seuil d'alerte : ${fmt(threshold)}`));
     } else if (d.total >= threshold && state[d.name]) {
       delete state[d.name];
       changed = true;
-      await sendAlert(client, guildId, new EmbedBuilder()
+      toSend.push(new EmbedBuilder()
         .setColor(0x2ecc71)
         .setTitle('✅ Stock revenu à la normale')
         .setDescription(`**${d.name}** : ${fmt(d.total)} en stock.`));
     }
   }
+  // État enregistré AVANT d'envoyer : 2 logs presque en même temps = 1 seule alerte
   if (changed) setSetting(guildId, 'alerts_low_state', state);
+  for (const embed of toSend) await sendAlert(client, guildId, embed);
 }
 
 /** ⏰ Quelqu'un a pris de la drogue il y a plus de X h et n'a ramené aucun argent sale depuis. */

@@ -30,7 +30,7 @@ export const TICKET_TYPES = {
     description: 'Une question, un problème, besoin d\'aide',
     fields: [
       { id: 'sujet', label: 'Sujet', style: SHORT, max: 100 },
-      { id: 'description', label: 'Explique ta demande', style: LONG, max: 1500 },
+      { id: 'description', label: 'Explique ta demande', style: LONG, max: 1000 },
     ],
   },
   plainte: {
@@ -38,7 +38,7 @@ export const TICKET_TYPES = {
     description: 'Signaler un membre ou un problème',
     fields: [
       { id: 'concerne', label: 'Personne(s) concernée(s)', style: SHORT, max: 100 },
-      { id: 'description', label: 'Que s\'est-il passé ?', style: LONG, max: 1500 },
+      { id: 'description', label: 'Que s\'est-il passé ?', style: LONG, max: 1000 },
       { id: 'preuves', label: 'Preuves (liens clips / screens)', style: LONG, max: 1000, optional: true },
     ],
   },
@@ -47,7 +47,7 @@ export const TICKET_TYPES = {
     description: 'Deal, alliance, contact avec un autre groupe',
     fields: [
       { id: 'groupe', label: 'Ton groupe / organisation', style: SHORT, max: 100 },
-      { id: 'proposition', label: 'Ta proposition', style: LONG, max: 1500 },
+      { id: 'proposition', label: 'Ta proposition', style: LONG, max: 1000 },
     ],
   },
 };
@@ -440,17 +440,32 @@ async function onOpenButton(interaction, type) {
   return interaction.showModal(modal);
 }
 
+const opening = new Set();      // `${guild}:${user}:${type}` en cours de création (double envoi)
+const reservedNumber = new Map(); // guildId -> dernier numéro attribué (2 personnes en même temps)
+
 async function onFormSubmit(interaction, type) {
+  const { guild, user } = interaction;
+  // Double-clic / deux formulaires en parallèle
+  const existing = !isDiscordAdmin(interaction.member) && openTicketOf(guild.id, user.id, type);
+  if (existing) return interaction.reply({ content: `❌ Tu as déjà un ticket ouvert : <#${existing.channel_id}>`, ...EPHEMERAL });
+  const key = `${guild.id}:${user.id}:${type}`;
+  if (opening.has(key)) return interaction.reply({ content: '⏳ Ton ticket est déjà en cours de création…', ...EPHEMERAL });
+  opening.add(key);
+  try {
+    return await createTicket(interaction, type);
+  } finally {
+    opening.delete(key);
+  }
+}
+
+async function createTicket(interaction, type) {
   const def = TICKET_TYPES[type];
   const { guild, user } = interaction;
   const t = getSettings(guild.id).tickets;
 
-  // Double-clic / deux formulaires en parallèle
-  const existing = !isDiscordAdmin(interaction.member) && openTicketOf(guild.id, user.id, type);
-  if (existing) return interaction.reply({ content: `❌ Tu as déjà un ticket ouvert : <#${existing.channel_id}>`, ...EPHEMERAL });
-
   await interaction.deferReply(EPHEMERAL);
-  const number = nextNumber(guild.id);
+  const number = Math.max(nextNumber(guild.id), (reservedNumber.get(guild.id) ?? 0) + 1);
+  reservedNumber.set(guild.id, number);
   const staffRoles = rolesFor(guild.id, type);
   // Rôles MENTIONNÉS à l'ouverture (tous les staffRoles gardent l'accès au ticket)
   const pingRoles = t.pingRoles?.length ? t.pingRoles : staffRoles;
@@ -485,7 +500,7 @@ async function onFormSubmit(interaction, type) {
     .setDescription(`Bienvenue <@${user.id}> ! L'équipe va te répondre ici rapidement.\nAjoute tout ce qui peut aider (screens, clips…).`)
     .addFields(def.fields.map(f => ({
       name: f.label,
-      value: interaction.fields.getTextInputValue(f.id)?.trim() || '*—*',
+      value: (interaction.fields.getTextInputValue(f.id)?.trim() || '*—*').slice(0, 1024), // limite Discord
     })))
     .setFooter({ text: `Ouvert par ${user.tag}` })
     .setTimestamp();

@@ -168,18 +168,23 @@ export async function handleVoiceInteraction(interaction) {
   }
 
   switch (action) {
+    // Modifier les permissions peut dépasser 3 s : on répond d'abord « en cours »
     case 'lock':
+      await interaction.deferReply(EPHEMERAL);
       await setForEveryone(channel, room, 'Connect', false);
-      return interaction.reply({ content: '🔒 Salon **verrouillé** : seuls les invités peuvent rejoindre.', ...EPHEMERAL });
+      return interaction.editReply('🔒 Salon **verrouillé** : seuls les invités peuvent rejoindre.');
     case 'unlock':
+      await interaction.deferReply(EPHEMERAL);
       await setForEveryone(channel, room, 'Connect', null);
-      return interaction.reply({ content: '🔓 Salon **ouvert**.', ...EPHEMERAL });
+      return interaction.editReply('🔓 Salon **ouvert**.');
     case 'hide':
+      await interaction.deferReply(EPHEMERAL);
       await setForEveryone(channel, room, 'ViewChannel', false);
-      return interaction.reply({ content: '👻 Salon **caché** : seuls les invités le voient.', ...EPHEMERAL });
+      return interaction.editReply('👻 Salon **caché** : seuls les invités le voient.');
     case 'show':
+      await interaction.deferReply(EPHEMERAL);
       await setForEveryone(channel, room, 'ViewChannel', null);
-      return interaction.reply({ content: '👁️ Salon de nouveau **visible**.', ...EPHEMERAL });
+      return interaction.editReply('👁️ Salon de nouveau **visible**.');
     case 'rename':
       return interaction.showModal(new ModalBuilder().setCustomId('voice:renameform').setTitle('✏️ Renommer le salon')
         .addComponents(new ActionRowBuilder().addComponents(
@@ -219,17 +224,19 @@ export async function handleVoiceInteraction(interaction) {
       });
     case 'invitepick': {
       const ids = interaction.values.filter(id => id !== room.owner_id);
+      await interaction.deferUpdate();
       await Promise.all(ids.map(id => channel.permissionOverwrites.edit(id, { ViewChannel: true, Connect: true })));
-      return interaction.update({ content: `➕ Invité(s) : ${ids.map(id => `<@${id}>`).join(' ') || 'personne'}. Ils peuvent rejoindre même si le salon est verrouillé ou caché.`, components: [] });
+      return interaction.editReply({ content: `➕ Invité(s) : ${ids.map(id => `<@${id}>`).join(' ') || 'personne'}. Ils peuvent rejoindre même si le salon est verrouillé ou caché.`, components: [] });
     }
     case 'kickpick': {
       const ids = interaction.values.filter(id => id !== room.owner_id && id !== interaction.client.user.id);
+      await interaction.deferUpdate();
       for (const id of ids) {
         await channel.permissionOverwrites.edit(id, { Connect: false });
         const m = channel.members.get(id);
         if (m) await m.voice.disconnect('Expulsé du salon par le propriétaire').catch(() => {});
       }
-      return interaction.update({ content: `👢 Expulsé(s) : ${ids.map(id => `<@${id}>`).join(' ') || 'personne'}. Ils ne peuvent plus revenir dans ce salon.`, components: [] });
+      return interaction.editReply({ content: `👢 Expulsé(s) : ${ids.map(id => `<@${id}>`).join(' ') || 'personne'}. Ils ne peuvent plus revenir dans ce salon.`, components: [] });
     }
   }
 }

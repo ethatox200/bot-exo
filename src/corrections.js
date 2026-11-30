@@ -35,7 +35,7 @@ export function addRestockCut(guildId, drug = null) {
 
 /** Y a-t-il une coupure entre ces deux instants (pour cette drogue) ? */
 export function cutBetween(cuts, fromTs, toTs, drug) {
-  return cuts.some(c => c.ts > fromTs && c.ts <= toTs && (!c.drug || c.drug === drug));
+  return cuts.some(c => c.ts > fromTs && c.ts <= toTs && (!c.drug || c.drug.toLowerCase() === drug?.toLowerCase()));
 }
 
 /** Ce dépôt tombe-t-il dans une plage de réappro déclarée ? */
