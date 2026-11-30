@@ -5,6 +5,7 @@ import { recordMessage, unparsedActionLines } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { startWeeklyScheduler } from './weekly.js';
 import { onNewLog, startAlertScheduler } from './alerts.js';
+import { startRestockLiveTimer } from './restockLive.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -49,6 +50,7 @@ client.once(Events.ClientReady, async (c) => {
   await catchUpLogs(client);   // logs postés pendant que le bot était éteint
   startWeeklyScheduler(client);
   startAlertScheduler(client);
+  startRestockLiveTimer(client); // réappros en direct : « plus que 2 min » / « terminée »
   startBackups();
   startLogWatchdog(client);   // relit les derniers logs toutes les 2 min
   startEventScheduler(client);

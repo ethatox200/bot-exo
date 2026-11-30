@@ -8,6 +8,7 @@ import { soldByPurity, playerLabel } from './report.js';
 import { isAbsent } from './commands/absence.js';
 import { computeHoldings, getWeaponConfig, isFirearm, recentWeaponWithdrawals, weaponKind } from './weapons.js';
 import { logSystem } from './audit.js';
+import { trackRestockLive } from './restockLive.js';
 
 export const ALERT_DEFAULTS = {
   big_withdrawal: 100,      // retrait de drogue >= X = alerte
@@ -30,12 +31,13 @@ async function sendAlert(client, guildId, embed) {
   if (!channel) return;
   // 🔔 Rôle mentionné à chaque alerte (/alertes mention)
   const ping = a.ping_role ? `<@&${a.ping_role}>` : undefined;
-  await channel.send({
+  return channel.send({
     content: ping,
     embeds: [embed.setTimestamp()],
     allowedMentions: { roles: a.ping_role ? [a.ping_role] : [] },
-  }).catch(err => console.error('Alerte :', err.message));
+  }).catch(err => { console.error('Alerte :', err.message); return null; });
 }
+export { sendAlert };
 
 /** Appelé à chaque NOUVEAU log lu en direct. */
 export async function onNewLog(client, guildId, ev) {
@@ -46,6 +48,9 @@ export async function onNewLog(client, guildId, ev) {
     await checkWeapons(client, guildId, ev);
     return checkLowStock(client, guildId, a); // matériel de braquage
   }
+
+  // 📦 Suivi en direct des réappros (activée / plus que 2 min / terminée)
+  if (cat === 'drogue' && ev.action === 'depot') await trackRestockLive(client, guildId, ev).catch(err => console.error('Réappro en direct :', err.message));
 
   // 🚨 Gros retrait
   if (cat === 'drogue' && ev.action === 'retrait' && a.big_withdrawal && ev.qty >= a.big_withdrawal) {
