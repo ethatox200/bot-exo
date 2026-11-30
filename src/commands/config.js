@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
-import { EPHEMERAL, time } from '../utils.js';
+import { EPHEMERAL, resolvePostChannel, time } from '../utils.js';
 import { DAYS, lastBoundary, nextBoundary } from '../weekly.js';
 
 export default {
@@ -40,6 +40,11 @@ export default {
       .setDescription('Rôle donné automatiquement à chaque nouveau membre')
       .addRoleOption(o => o.setName('role').setDescription("Rôle d'arrivée (ex : Citoyen)"))
       .addBooleanOption(o => o.setName('desactiver').setDescription("Ne plus donner de rôle à l'arrivée")))
+    .addSubcommand(sc => sc
+      .setName('recap')
+      .setDescription('Salon des récaps de fin de semaine (bilan final, classement, stock)')
+      .addChannelOption(o => o.setName('salon').setDescription('Salon des récaps').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addStringOption(o => o.setName('id').setDescription("…ou l'identifiant du salon")))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche la configuration actuelle')),
 
   async execute(interaction) {
@@ -74,6 +79,13 @@ export default {
         });
       }
       return interaction.reply({ content: `✅ Salon des logs : ${channel} (accès OK)\nUtilise \`/scan\` pour importer l'historique.`, ...EPHEMERAL });
+    }
+
+    if (sub === 'recap') {
+      const channel = await resolvePostChannel(interaction);
+      if (!channel) return;
+      setSetting(gid, 'recap_channel', channel.id);
+      return interaction.reply({ content: `✅ Les récaps de fin de semaine (bilan final, classement, stock) seront postés dans ${channel}.`, ...EPHEMERAL });
     }
 
     if (sub === 'arrivee') {
@@ -116,6 +128,7 @@ export default {
     return interaction.reply({
       content: [
         '⚙️ **Configuration**',
+        `• Salon des récaps de fin de semaine : ${s.recap_channel ? `<#${s.recap_channel}>` : 'salon du tableau'}`,
         `• Rôle d'arrivée : ${s.join_roles.length ? s.join_roles.map(r => `<@&${r}>`).join(' ') : 'aucun'}`,
         `• Rôle de gestion : ${s.manager_role ? `<@&${s.manager_role}>` : 'admins seulement'}`,
         `• Salon des logs : ${s.log_channel ? `<#${s.log_channel}>` : '❌ non défini (`/config salon`)'}`,

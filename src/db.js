@@ -82,6 +82,7 @@ const DEFAULTS = {
   restock_window_min: 5,    // fenêtre (minutes) dans laquelle les dépôts sont additionnés
   salary_per_unit: 10,      // salaire ($) par drogue vendue
   dashboard: null,          // { channelId, messageId } du tableau de bord auto
+  recap_channel: '1576434141845520504', // salon des récaps de fin de semaine (/config recap)
   weekly: { enabled: true, day: 1, hour: 0 }, // clôture auto : jour (0=dimanche, 1=lundi...) + heure (heure du PC)
   weekly_last_close: null,  // dernière clôture auto effectuée (timestamp)
   money_check_percent: 50,  // ⚠️ si argent ramené < X % du minimum possible des ventes (0 = désactivé)

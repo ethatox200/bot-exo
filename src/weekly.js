@@ -48,10 +48,11 @@ async function checkGuild(client, guildId) {
     return;
   }
 
-  const channelId = s.dashboard?.channelId;
+  // Récaps de fin de semaine : salon dédié (/config recap), sinon salon du tableau
+  const channelId = s.recap_channel ?? s.dashboard?.channelId;
   const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
   if (!channel) {
-    console.warn(`⚠️ Clôture hebdo impossible sur ${guildId} : aucun salon de tableau (/tableau).`);
+    console.warn(`⚠️ Clôture hebdo impossible sur ${guildId} : aucun salon de récap (/config recap).`);
     return; // on réessaiera à la prochaine vérification
   }
 
@@ -69,10 +70,7 @@ async function checkGuild(client, guildId) {
   for (const embed of report) await channel.send({ embeds: [embed] }).catch(err => console.error('Bilan hebdo :', err.message));
   // 🏆 Classement des meilleurs vendeurs + objectifs
   await channel.send({ embeds: [leaderboard] }).catch(() => {});
-  const stockChannel = s.stock_message
-    ? await client.channels.fetch(s.stock_message.channelId).catch(() => null)
-    : null;
-  await (stockChannel ?? channel).send({ embeds: [stockEmbed] }).catch(() => {});
+  await channel.send({ embeds: [stockEmbed] }).catch(() => {}); // tout le récap dans le même salon
 
   scheduleDashboardUpdate(client, guildId);
   console.log(`🧾 Semaine clôturée sur ${guildId}`);
