@@ -167,7 +167,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
   // Boutons du message des braquages (ouverts à tous)
   if (interaction.isButton() && interaction.customId.startsWith('heist:')) {
-    return handleHeistButton(interaction).catch(err => console.error('Braquage :', err.message));
+    return handleHeistButton(interaction)
+      .then(() => scheduleDashboardUpdate(client, interaction.guildId)) // le tableau affiche les braquages
+      .catch(err => console.error('Braquage :', err.message));
   }
 
   // Boutons / formulaire du message « Déclarer une absence » (ouverts à tous)
