@@ -1,7 +1,7 @@
 import { AttachmentBuilder, SlashCommandBuilder } from 'discord.js';
 import {
   addPosition, cellOf, deletePosition, downloadImage, findPosition, GRID_ROWS, listPositions, parseCell,
-  positionMessage, postPanel, refreshPanels, renderMap, setMap, updatePosition,
+  positionMessage, postPanel, prepareMap, refreshPanels, renderMap, setMap, updatePosition,
 } from '../positions.js';
 import { logAction } from '../audit.js';
 import { EPHEMERAL, resolvePostChannel } from '../utils.js';
@@ -61,7 +61,7 @@ export default {
       const png = await renderMap(gid, { grid: true });
       return interaction.editReply({
         content: '🗺️ Repère la **case** du lieu (lettre en haut + numéro à gauche), puis `/position placer nom:… case:F4`.',
-        files: [new AttachmentBuilder(png, { name: 'grille.png' })],
+        files: [new AttachmentBuilder(png, { name: 'grille.jpg' })],
       });
     }
 
@@ -88,8 +88,10 @@ export default {
 
     let text;
     if (sub === 'carte') {
-      setMap(gid, img?.buffer ?? null, img?.ext);
-      text = img ? '🗺️ Nouvelle carte de fond (les points gardent leur case).' : '🗺️ Carte GTA par défaut remise.';
+      const map = img ? await prepareMap(img.buffer).catch(() => null) : null;
+      if (img && !map) return interaction.editReply('❌ Image illisible, essaie en PNG ou JPG.');
+      setMap(gid, map?.buffer ?? null, map?.ext);
+      text = `${img ? '🗺️ Nouvelle carte de fond.' : '🗺️ Carte GTA par défaut remise.'}\n⚠️ Les points ne sont plus au bon endroit sur cette carte : regarde \`/position grille\` et replace-les avec \`/position placer\`.`;
     } else if (sub === 'ajouter') {
       if (findPosition(gid, name)) return interaction.editReply(`❌ **${name}** existe déjà : utilise \`/position modifier\`.`);
       addPosition(gid, name, description, img.buffer, img.ext, spot);

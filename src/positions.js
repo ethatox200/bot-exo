@@ -84,7 +84,7 @@ const baseMap = (guildId) => (getMap(guildId)?.image ? Buffer.from(getMap(guildI
 /** Télécharge une pièce jointe (image) → { buffer, ext } ou une erreur lisible. */
 export async function downloadImage(attachment) {
   if (!attachment.contentType?.startsWith('image/')) return { error: '❌ Le fichier doit être une **image** (png, jpg…).' };
-  if (attachment.size > 8 * 1024 * 1024) return { error: '❌ Image trop lourde (8 Mo max).' };
+  if (attachment.size > 25 * 1024 * 1024) return { error: '❌ Image trop lourde (25 Mo max).' };
   const res = await fetch(attachment.url).catch(() => null);
   if (!res?.ok) return { error: '❌ Impossible de récupérer l\'image, réessaie.' };
   const ext = (attachment.name?.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
@@ -132,9 +132,9 @@ export async function renderMap(guildId, { grid = false } = {}) {
     );
   });
 
-  if (!parts.length) return img.png().toBuffer();
+  if (!parts.length) return img.jpeg({ quality: 88 }).toBuffer();
   const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${parts.join('')}</svg>`);
-  return img.composite([{ input: svg, top: 0, left: 0 }]).png().toBuffer();
+  return img.composite([{ input: svg, top: 0, left: 0 }]).jpeg({ quality: 88 }).toBuffer();
 }
 
 // ─── Messages ─────────────────────────────────────────────────────────────────
@@ -172,7 +172,7 @@ async function buildPanel(guild) {
         value: String(p.id),
       })))));
   }
-  const map = new AttachmentBuilder(await renderMap(guild.id), { name: 'carte-positions.png' });
+  const map = new AttachmentBuilder(await renderMap(guild.id), { name: 'carte-positions.jpg' });
   return { content: content.length > 2000 ? `${content.slice(0, 1990)}…` : content, embeds: [], components, files: [map], attachments: [], allowedMentions: { parse: [] } };
 }
 
@@ -221,4 +221,12 @@ export function seedPositions(guildId) {
   } catch (err) {
     console.error('Position par défaut :', err.message);
   }
+}
+
+/** Carte de fond envoyée (souvent énorme, ex : 8000 px) → réduite à 2400 px max, en JPEG (léger pour Discord). */
+export async function prepareMap(buffer) {
+  const out = await sharp(buffer, { limitInputPixels: false })
+    .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 90 }).toBuffer();
+  return { buffer: out, ext: 'jpg' };
 }
