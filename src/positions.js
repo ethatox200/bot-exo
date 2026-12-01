@@ -209,18 +209,30 @@ export async function handlePositionPick(interaction) {
   return interaction.reply({ ...positionMessage(p), ...EPHEMERAL });
 }
 
-/** Première fois : on ajoute « Fertilisant Nord » (image fournie avec le bot). */
+// Lieux fournis avec le bot : ajoutés UNE fois (si supprimés ensuite, ils ne reviennent pas)
+const SEEDS = [
+  { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
+  { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
+];
+
 export function seedPositions(guildId) {
   const s = getSettings(guildId);
-  if (s.positions_seeded) return;
-  setSetting(guildId, 'positions_seeded', true);
-  if (findPosition(guildId, 'Fertilisant Nord')) return;
-  try {
-    const img = readFileSync(new URL('./assets/positions/fertilisant-nord.png', import.meta.url));
-    addPosition(guildId, 'Fertilisant Nord', 'Position du **fertilisant** (nord).', img, 'png');
-  } catch (err) {
-    console.error('Position par défaut :', err.message);
+  // Ancienne version : seul « Fertilisant Nord » existait
+  const done = new Set(s.positions_seeds ?? (s.positions_seeded ? ['Fertilisant Nord'] : []));
+  let changed = false;
+  for (const seed of SEEDS) {
+    if (done.has(seed.name)) continue;
+    done.add(seed.name);
+    changed = true;
+    if (findPosition(guildId, seed.name)) continue;
+    try {
+      const img = readFileSync(new URL(`./assets/positions/${seed.file}`, import.meta.url));
+      addPosition(guildId, seed.name, seed.description, img, 'png');
+    } catch (err) {
+      console.error('Position par défaut :', err.message);
+    }
   }
+  if (changed) setSetting(guildId, 'positions_seeds', [...done]);
 }
 
 /** Carte de fond envoyée (souvent énorme, ex : 8000 px) → réduite à 2400 px max, en JPEG (léger pour Discord). */
