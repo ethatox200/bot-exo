@@ -30,6 +30,8 @@ db.exec(`
 const cols = db.prepare('PRAGMA table_info(positions)').all().map(c => c.name);
 if (!cols.includes('x')) db.exec('ALTER TABLE positions ADD COLUMN x REAL'); // 0 → 1 (gauche → droite)
 if (!cols.includes('y')) db.exec('ALTER TABLE positions ADD COLUMN y REAL'); // 0 → 1 (haut → bas)
+if (!cols.includes('photo')) db.exec('ALTER TABLE positions ADD COLUMN photo BLOB'); // photo de l'endroit (en plus de la capture GPS)
+if (!cols.includes('photo_ext')) db.exec('ALTER TABLE positions ADD COLUMN photo_ext TEXT');
 
 const MAX_PER_MENU = 25;
 const DEFAULT_MAP = readFileSync(new URL('./assets/positions/carte-gta.png', import.meta.url));
@@ -58,16 +60,16 @@ export const findPosition = (guildId, name) =>
   db.prepare('SELECT * FROM positions WHERE guild_id = ? AND lower(name) = lower(?)').get(guildId, name.trim());
 const getPosition = (guildId, id) => db.prepare('SELECT * FROM positions WHERE guild_id = ? AND id = ?').get(guildId, id);
 
-export function addPosition(guildId, name, description, image, ext, spot = null) {
-  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guildId, name.trim(), description, image, ext, Date.now(), spot?.x ?? null, spot?.y ?? null).lastInsertRowid);
+export function addPosition(guildId, name, description, image, ext, spot = null, photo = null) {
+  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at, x, y, photo, photo_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(guildId, name.trim(), description, image, ext, Date.now(), spot?.x ?? null, spot?.y ?? null, photo?.buffer ?? null, photo?.ext ?? null).lastInsertRowid);
 }
 export function updatePosition(guildId, id, fields) {
   const cur = getPosition(guildId, id);
   if (!cur) return false;
   const n = { ...cur, ...fields };
-  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ?, x = ?, y = ? WHERE id = ?')
-    .run(n.name, n.description, n.image, n.image_ext, n.x, n.y, id);
+  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ?, x = ?, y = ?, photo = ?, photo_ext = ? WHERE id = ?')
+    .run(n.name, n.description, n.image, n.image_ext, n.x, n.y, n.photo, n.photo_ext, id);
   return true;
 }
 export const deletePosition = (guildId, id) => db.prepare('DELETE FROM positions WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;
@@ -138,16 +140,26 @@ export async function renderMap(guildId, { grid = false } = {}) {
 }
 
 // ─── Messages ─────────────────────────────────────────────────────────────────
-/** Fiche d'un lieu : embed + sa capture en pièce jointe. */
+/** Fiche d'un lieu : capture GPS + photo de l'endroit (si elle existe) + description. */
 export function positionMessage(p) {
-  const file = p.image ? new AttachmentBuilder(Buffer.from(p.image), { name: `position.${p.image_ext || 'png'}` }) : null;
+  const files = [];
   const cell = cellOf(p);
   const embed = new EmbedBuilder()
     .setColor(0xe74c3c)
     .setTitle(`📍 ${p.name}`)
     .setDescription([p.description || '*Pas de description.*', cell ? `\n🗺️ Sur la carte : case **${cell}**` : null].filter(Boolean).join('\n'));
-  if (file) embed.setImage(`attachment://position.${p.image_ext || 'png'}`);
-  return { embeds: [embed], files: file ? [file] : [] };
+  if (p.image) {
+    const name = `gps.${p.image_ext || 'png'}`;
+    files.push(new AttachmentBuilder(Buffer.from(p.image), { name }));
+    embed.setImage(`attachment://${name}`);
+  }
+  const embeds = [embed];
+  if (p.photo) {
+    const name = `photo.${p.photo_ext || 'jpg'}`;
+    files.push(new AttachmentBuilder(Buffer.from(p.photo), { name }));
+    embeds.push(new EmbedBuilder().setColor(0xe74c3c).setDescription('📸 **Sur place**').setImage(`attachment://${name}`));
+  }
+  return { embeds, files };
 }
 
 /** Grand message : la carte en image (affichée en grand, sans cadre) + liste + menus. */
@@ -216,6 +228,10 @@ const SEEDS = [
   { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
   { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
   { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', description: 'Départ du **go fast en bateau** (Marina Beach, nord de Paleto Bay).' },
+  {
+    name: 'Zone de purification de drogue', file: 'zone-purification.png', photo: 'zone-purification-photo.jpg',
+    description: 'Zone de **purification de la drogue**.\n⚠️ La zone est amenée à **changer souvent**, selon si la position est trop repérée par la police.',
+  },
 ];
 
 export function seedPositions(guildId) {
@@ -230,7 +246,8 @@ export function seedPositions(guildId) {
     if (findPosition(guildId, seed.name)) continue;
     try {
       const img = readFileSync(new URL(`./assets/positions/${seed.file}`, import.meta.url));
-      addPosition(guildId, seed.name, seed.description, img, 'png');
+      const photo = seed.photo ? { buffer: readFileSync(new URL(`./assets/positions/${seed.photo}`, import.meta.url)), ext: seed.photo.split('.').pop() } : null;
+      addPosition(guildId, seed.name, seed.description, img, 'png', null, photo);
     } catch (err) {
       console.error('Position par défaut :', err.message);
     }

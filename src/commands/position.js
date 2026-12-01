@@ -17,16 +17,20 @@ export default {
       .addStringOption(o => o.setName('nom').setDescription('Nom du lieu (ex : Fertilisant Nord)').setRequired(true).setMaxLength(80))
       .addAttachmentOption(o => o.setName('image').setDescription('Capture de la carte / GPS').setRequired(true))
       .addStringOption(o => o.setName('description').setDescription('Ce que c\'est, comment y aller…').setMaxLength(1000))
-      .addStringOption(o => o.setName('case').setDescription('Case sur la grande carte, ex : F4 (voir /position grille)').setMaxLength(4)))
+      .addStringOption(o => o.setName('case').setDescription('Case sur la grande carte, ex : F4 (voir /position grille)').setMaxLength(4))
+      .addAttachmentOption(o => o.setName('photo').setDescription('Photo de l\'endroit en jeu (en plus de la capture GPS)')))
     .addSubcommand(sc => sc.setName('placer').setDescription('Place (ou déplace) un lieu sur la grande carte')
       .addStringOption(nameOption)
       .addStringOption(o => o.setName('case').setDescription('Case, ex : F4 (voir /position grille) · vide = enlever de la carte').setMaxLength(4)))
     .addSubcommand(sc => sc.setName('grille').setDescription('Affiche la carte avec la grille pour trouver la case d\'un lieu'))
-    .addSubcommand(sc => sc.setName('modifier').setDescription('Change l\'image, la description ou le nom d\'un lieu')
+    .addSubcommand(sc => sc.setName('modifier').setDescription('Change la capture, la photo, la case, la description ou le nom d\'un lieu')
       .addStringOption(nameOption)
-      .addAttachmentOption(o => o.setName('image').setDescription('Nouvelle capture'))
+      .addAttachmentOption(o => o.setName('image').setDescription('Nouvelle capture GPS'))
+      .addAttachmentOption(o => o.setName('photo').setDescription('Nouvelle photo de l\'endroit'))
+      .addStringOption(o => o.setName('case').setDescription('Nouvelle case sur la grande carte, ex : F4').setMaxLength(4))
       .addStringOption(o => o.setName('description').setDescription('Nouvelle description').setMaxLength(1000))
-      .addStringOption(o => o.setName('nouveau_nom').setDescription('Nouveau nom').setMaxLength(80)))
+      .addStringOption(o => o.setName('nouveau_nom').setDescription('Nouveau nom').setMaxLength(80))
+      .addBooleanOption(o => o.setName('enlever_photo').setDescription('Supprimer la photo de l\'endroit')))
     .addSubcommand(sc => sc.setName('supprimer').setDescription('Supprime un lieu').addStringOption(nameOption))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche un lieu (visible par toi seul)').addStringOption(nameOption))
     .addSubcommand(sc => sc.setName('panneau').setDescription('Poste le message des positions (avec le menu) dans un salon')
@@ -85,6 +89,15 @@ export default {
       img = await downloadImage(attachment);
       if (img.error) return interaction.editReply(img.error);
     }
+    // Photo de l'endroit : compressée (les captures en jeu sont lourdes)
+    let photo = null;
+    const photoFile = interaction.options.getAttachment('photo');
+    if (photoFile) {
+      const raw = await downloadImage(photoFile);
+      if (raw.error) return interaction.editReply(raw.error);
+      photo = await prepareMap(raw.buffer).catch(() => null);
+      if (!photo) return interaction.editReply('❌ Photo illisible, essaie en PNG ou JPG.');
+    }
 
     let text;
     if (sub === 'carte') {
@@ -94,7 +107,7 @@ export default {
       text = `${img ? '🗺️ Nouvelle carte de fond.' : '🗺️ Carte GTA par défaut remise.'}\n⚠️ Les points ne sont plus au bon endroit sur cette carte : regarde \`/position grille\` et replace-les avec \`/position placer\`.`;
     } else if (sub === 'ajouter') {
       if (findPosition(gid, name)) return interaction.editReply(`❌ **${name}** existe déjà : utilise \`/position modifier\`.`);
-      addPosition(gid, name, description, img.buffer, img.ext, spot);
+      addPosition(gid, name, description, img.buffer, img.ext, spot, photo);
       text = `📍 **${name}** ajouté${spot ? ` (case **${cellText.toUpperCase().replace(/\s|-/g, '')}**)` : ' — pas encore sur la carte : `/position placer`'}.`;
     } else {
       const p = findPosition(gid, name);
@@ -114,6 +127,9 @@ export default {
           ...(newName ? { name: newName } : {}),
           ...(description != null ? { description } : {}),
           ...(img ? { image: img.buffer, image_ext: img.ext } : {}),
+          ...(photo ? { photo: photo.buffer, photo_ext: photo.ext } : {}),
+          ...(interaction.options.getBoolean('enlever_photo') ? { photo: null, photo_ext: null } : {}),
+          ...(spot ? { x: spot.x, y: spot.y } : {}),
         });
         text = `✏️ **${newName || p.name}** modifié.`;
       }
