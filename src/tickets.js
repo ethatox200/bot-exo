@@ -2,7 +2,7 @@ import {
   ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder,
   MessageFlags, ModalBuilder, PermissionFlagsBits, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
-import { db, getSettings, setSetting } from './db.js';
+import { db, getSettings, setLink, setSetting } from './db.js';
 import { time } from './utils.js';
 import { logAction } from './audit.js';
 
@@ -371,6 +371,16 @@ async function onAccept(interaction) {
       .setDescription(`Félicitations ! Ta candidature chez **${guild.name}** a été **acceptée**.\n\n♛ Bienvenue dans la famille. ♛`)
       .setThumbnail(guild.iconURL())] }).then(() => true, () => false);
     report.push(dm ? '📩 Candidat prévenu en MP' : '⚠️ MP impossible (MP fermés)');
+
+    // 🔗 Liaison automatique nom RP ↔ compte Discord (salaires, /mes-stats, absences…)
+    const rp = ticket.rp_name ?? await rpNameFromChannel(interaction.channel);
+    if (rp) {
+      const exact = db.prepare('SELECT player FROM events WHERE guild_id = ? AND lower(player) = lower(?) LIMIT 1').get(guild.id, rp)?.player ?? rp;
+      setLink(guild.id, exact, member.id);
+      report.push(`🔗 Nom RP **${exact}** lié à <@${member.id}> (si l'orthographe diffère en jeu : \`/lier\`)`);
+    } else {
+      report.push('ℹ️ Nom RP introuvable dans le ticket : pense à `/lier`.');
+    }
   }
 
   await interaction.editReply({
@@ -491,8 +501,10 @@ async function createTicket(interaction, type) {
     return interaction.editReply('❌ Impossible de créer le ticket : le bot n\'a pas les permissions dans la catégorie des tickets. Préviens un responsable.');
   }
 
-  db.prepare('INSERT INTO tickets (channel_id, guild_id, number, type, opener_id, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(channel.id, guild.id, number, type, user.id, Date.now());
+  // Nom RP donné dans le formulaire (candidature) : servira à lier le compte à l'acceptation
+  const rpName = def.fields.some(f => f.id === 'nom') ? interaction.fields.getTextInputValue('nom')?.trim() || null : null;
+  db.prepare('INSERT INTO tickets (channel_id, guild_id, number, type, opener_id, created_at, rp_name) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(channel.id, guild.id, number, type, user.id, Date.now(), rpName);
 
   const embed = new EmbedBuilder()
     .setColor(def.color)
@@ -638,4 +650,15 @@ async function buildTranscript(channel) {
     lines.push('');
   }
   return { text: lines.join('\n'), count: all.length };
+}
+
+/** Anciens tickets (sans nom RP enregistré) : on relit le champ « Nom RP » du premier message du bot. */
+async function rpNameFromChannel(channel) {
+  const msgs = await channel?.messages.fetch({ after: '0', limit: 10 }).catch(() => null);
+  for (const m of msgs?.values() ?? []) {
+    const field = m.author?.id === channel.client.user.id && m.embeds[0]?.fields?.find(f => f.name === 'Nom RP');
+    const value = field?.value?.trim();
+    if (value && value !== '*—*') return value;
+  }
+  return null;
 }

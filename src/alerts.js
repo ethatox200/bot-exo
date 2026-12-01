@@ -1,4 +1,5 @@
-import { EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { getHeists } from './heists.js';
 import { getEvents, getLinks, getSettings, setSetting } from './db.js';
 import { classify, drugName } from './parser.js';
 import { computeStock } from './stock.js';
@@ -24,7 +25,7 @@ export function getAlertConfig(guildId) {
   return a ? { ...ALERT_DEFAULTS, ...a } : null;
 }
 
-async function sendAlert(client, guildId, embed) {
+async function sendAlert(client, guildId, embed, components = []) {
   const a = getAlertConfig(guildId);
   if (!a?.channelId) return;
   const channel = await client.channels.fetch(a.channelId).catch(() => null);
@@ -34,6 +35,7 @@ async function sendAlert(client, guildId, embed) {
   return channel.send({
     content: ping,
     embeds: [embed.setTimestamp()],
+    components,
     allowedMentions: { roles: a.ping_role ? [a.ping_role] : [] },
   }).catch(err => { console.error('Alerte :', err.message); return null; });
 }
@@ -237,6 +239,13 @@ export function findInactive(guildId, days) {
     if (classify(e.item)) last.set(e.player, Math.max(last.get(e.player) ?? 0, e.ts));
   }
   const links = getLinks(guildId);
+  // Un braquage déclaré (ATM, go fast…) compte aussi comme activité
+  const byLower = new Map([...last.keys()].map(k => [k.toLowerCase(), k]));
+  for (const h of getHeists(guildId, now - 30 * 86_400_000)) {
+    const rp = [...links].find(([, id]) => id === h.user_id)?.[0];
+    const key = byLower.get((rp ?? h.name).toLowerCase());
+    if (key) last.set(key, Math.max(last.get(key), h.ts));
+  }
   const out = [];
   for (const [player, ts] of last) {
     if (now - ts < days * 86_400_000) continue;
@@ -264,9 +273,11 @@ async function checkInactivity(client, guildId) {
       .setColor(0x7f8c8d)
       .setTitle('😴 Membre inactif')
       .setDescription([
-        `${playerLabel(p.player, links)} n'a fait **aucun mouvement au coffre depuis ${daysOff} jours** (dernier : ${time(p.ts, 'R')}) et n'a **pas déclaré d'absence**.`,
-        p.linked ? null : '-# Nom RP non lié (`/lier`) : impossible de vérifier ses absences.',
-      ].filter(Boolean).join('\n')));
+        `${playerLabel(p.player, links)} n'a fait **aucun mouvement au coffre ni braquage depuis ${daysOff} jours** (dernier : ${time(p.ts, 'R')}) et n'a **pas déclaré d'absence**.`,
+        p.linked ? null : '-# Nom RP non lié (`/lier`) : impossible de vérifier ses absences ni de le prévenir en MP.',
+      ].filter(Boolean).join('\n')),
+    p.uid ? [new ActionRowBuilder().addComponents(new ButtonBuilder()
+      .setCustomId(`inactive:dm:${p.uid}:${daysOff}`).setEmoji('📩').setLabel('Prévenir en MP').setStyle(ButtonStyle.Secondary))] : []);
   }
   if (changed) setSetting(guildId, 'alerts_inactive_done', [...done].slice(-500));
 }
@@ -308,4 +319,27 @@ export function startAlertScheduler(client) {
   };
   tick();
   setInterval(tick, 5 * 60_000);
+}
+
+/** 📩 Bouton « Prévenir en MP » de l'alerte membre inactif. */
+export async function handleInactiveButton(interaction) {
+  const [, , userId, days] = interaction.customId.split(':');
+  await interaction.deferUpdate();
+  const guild = interaction.guild;
+  const user = await interaction.client.users.fetch(userId).catch(() => null);
+  const sent = user && await user.send({ embeds: [new EmbedBuilder()
+    .setColor(0xf39c12)
+    .setAuthor({ name: guild.name, iconURL: guild.iconURL() ?? undefined })
+    .setTitle('😴 On ne te voit plus beaucoup…')
+    .setDescription([
+      `Salut ! Ça fait **${days} jours** qu'on ne t'a pas vu au coffre ni sur un braquage chez **${guild.name}**.`,
+      '',
+      'Si tu es indisponible, pense à **déclarer une absence** (`/absence declarer` ou le bouton dans le salon des absences).',
+      'Sinon, reviens vite nous voir ! ♛',
+    ].join('\n'))] }).then(() => true, () => false);
+
+  // Le bouton est remplacé par le résultat (évite de prévenir 2 fois)
+  const label = sent ? `📩 Prévenu par ${interaction.member?.displayName ?? interaction.user.username}` : '⚠️ MP impossible (MP fermés)';
+  await interaction.editReply({ components: [new ActionRowBuilder().addComponents(new ButtonBuilder()
+    .setCustomId(`inactive:done:${userId}`).setLabel(label.slice(0, 80)).setStyle(sent ? ButtonStyle.Success : ButtonStyle.Danger).setDisabled(true))] });
 }

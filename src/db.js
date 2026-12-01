@@ -72,6 +72,7 @@ db.exec(`
 // Migrations (colonnes ajoutées après coup)
 const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name);
 if (!ticketCols.includes('decision')) db.exec('ALTER TABLE tickets ADD COLUMN decision TEXT');
+if (!ticketCols.includes('rp_name')) db.exec('ALTER TABLE tickets ADD COLUMN rp_name TEXT'); // nom RP donné dans la candidature
 
 const DEFAULTS = {
   // ⚙️ Réglages du serveur MBC par défaut (utilisés si la base est vide, ex : nouvel hébergement)

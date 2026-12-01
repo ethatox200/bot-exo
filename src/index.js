@@ -4,7 +4,7 @@ import { getSettings } from './db.js';
 import { recordMessage, unparsedActionLines } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { startWeeklyScheduler } from './weekly.js';
-import { onNewLog, startAlertScheduler } from './alerts.js';
+import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js';
 import { startRestockLiveTimer } from './restockLive.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
@@ -193,6 +193,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
       .then(() => logAction(client, interaction.guildId, interaction.user, 'a mis à jour **tout l\'inventaire du coffre** (`/stock inventaire`)', 0xe74c3c))
       .then(() => scheduleDashboardUpdate(client, interaction.guildId))
       .catch(err => replyError(interaction, 'Inventaire', err));
+  }
+
+  // 📩 « Prévenir en MP » sur l'alerte membre inactif (gestion + modérateurs)
+  if (interaction.isButton() && interaction.customId.startsWith('inactive:dm:')) {
+    const s = getSettings(interaction.guildId);
+    const allowed = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && memberHasRole(interaction.member, r));
+    if (!allowed) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette action.', ...EPHEMERAL });
+    return handleInactiveButton(interaction).catch(err => replyError(interaction, 'Inactif MP', err));
   }
 
   // Boutons du message des braquages (ouverts à tous)
