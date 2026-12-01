@@ -214,6 +214,7 @@ const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
   { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
   { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
+  { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
 ];
 
 export function seedPositions(guildId) {
