@@ -227,11 +227,20 @@ const GO_FAST_BOAT = [
   '🚤 Arrive par la mer ou par la plage, discrètement, sans attirer la police.',
 ].join('\n');
 
+const BURGLARY_SALE = [
+  'Revente des **objets de cambriolage**, sur la plage près du ponton de **Del Perro**.',
+  '📍 C\'est **à l\'intérieur du tunnel** (le canal) : le **premier PNJ à gauche** en rentrant.',
+].join('\n');
+
 // Corrections apportées après coup aux lieux fournis (photo ajoutée, description complétée)
 const SEED_UPDATES = [
   {
     key: 'go-fast-bateaux-photo', name: 'Go fast bateaux', photo: 'go-fast-bateaux-photo.jpg',
     oldDescription: 'Départ du **go fast en bateau** (Marina Beach, nord de Paleto Bay).', description: GO_FAST_BOAT,
+  },
+  {
+    key: 'vente-cambriolage-photo', name: 'Vente objet cambriolage', photo: 'vente-cambriolage-photo.jpg',
+    oldDescription: 'Revente des **objets de cambriolage** (ponton de Del Perro).', description: BURGLARY_SALE,
   },
 ];
 
@@ -239,7 +248,7 @@ const SEED_UPDATES = [
 const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
   { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
-  { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
+  { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', photo: 'vente-cambriolage-photo.jpg', description: BURGLARY_SALE },
   { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
   { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', photo: 'go-fast-bateaux-photo.jpg', description: GO_FAST_BOAT },
   {
