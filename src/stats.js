@@ -24,12 +24,7 @@ function buildCarry(events, s) {
     if (e.action === 'retrait') {
       if (e.qty < s.restock_threshold) m.set(pur, (m.get(pur) ?? 0) + e.qty);
     } else {
-      let left = e.qty;
-      for (const k of [pur, ...[...m.keys()].filter(x => x !== pur)]) {
-        const n = Math.min(left, m.get(k) ?? 0);
-        m.set(k, (m.get(k) ?? 0) - n);
-        left -= n;
-      }
+      m.set(pur, Math.max(0, (m.get(pur) ?? 0) - e.qty)); // même pureté seulement
     }
   }
   return carry;
@@ -247,27 +242,20 @@ export function computeStats(guildId, { since, until } = {}) {
       p.restocks.push({ ...e });
       trace(e, e.override === 'appro' ? '📦 réappro (/corriger)' : '📦 réappro (grosse arrivée au coffre)');
     } else {
-      const back = Math.min(e.qty, d.inHand);
+      // Les invendus ne sont déduits QUE de la même pureté : déposer de la 70 % ne rend pas de la 90 %
+      // (ce sont deux produits différents ; le surplus d'une pureté = réappro).
+      const same = getPurity(d, e.rawItem);
+      const back = Math.min(e.qty, same.inHand);
       const before = { carry: d.carryReturned ?? 0 };
       d.returned += back;
       d.inHand -= back;
-      // Les invendus sont déduits de la même pureté en priorité, puis des autres
-      let left = back;
-      const same = getPurity(d, e.rawItem);
-      for (const v of [same, ...[...d.purities.values()].filter(x => x !== same)]) {
-        const n = Math.min(left, v.inHand);
-        v.returned += n;
-        v.inHand -= n;
-        left -= n;
-        if (!left) break;
-      }
+      same.returned += back;
+      same.inHand -= back;
       let extra = e.qty - back;
-      // Surplus : d'abord la drogue en main reportée de la période précédente
+      // Surplus : d'abord la drogue en main (même pureté) reportée de la période précédente
       const carried = carry.get(`${e.player}|${e.item}`);
       if (extra > 0 && carried) {
-        const purity = purityOf(e.rawItem);
-        const order = [purity, ...[...carried.keys()].filter(k => k !== purity)];
-        for (const pur of order) {
+        for (const pur of [purityOf(e.rawItem)]) {
           const n = Math.min(extra, carried.get(pur) ?? 0);
           if (!n) continue;
           carried.set(pur, carried.get(pur) - n);
@@ -287,7 +275,7 @@ export function computeStats(guildId, { since, until } = {}) {
       trace(e, [
         back ? `↩️ rendu : ${back} invendus (déduits des ventes)` : null,
         fromCarry ? `↩️ ${fromCarry} pris la semaine d'avant (déduits)` : null,
-        extra > 0 ? `📦 ${extra} en trop = réappro (il n'avait pas ça en main)` : null,
+        extra > 0 ? `📦 ${extra} en trop = réappro (il n'en avait pas pris autant à ${purityOf(e.rawItem)} %)` : null,
       ].filter(Boolean).join(' · ') || '↩️ rendu');
     }
   }
