@@ -31,12 +31,17 @@ export default {
         `Pris ${fmt(d.taken)} · Rendu ${fmt(d.returned)} · **Vendu ${fmt(d.sold)}**`,
         ...purityLines(d),
         d.restocked ? `📦 Réappro : ${fmt(d.restocked)}` : null,
+        d.extra ? `📥 Déposé sans l'avoir pris (hors ventes) : ${fmt(d.extra)}` : null,
         d.moved ? `🚚 Gros retraits (non comptés) : ${fmt(d.moved)}` : null,
       ].filter(Boolean).join('\n'));
     }
     if (p.restocks.length) {
       blocks.push('**📦 Dépôts classés en réappro**\n' + p.restocks.map(r =>
-        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.item}${r.partial ? ' *(surplus)*' : ''} · \`${r.message_id}\``).join('\n'));
+        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.item} · \`${r.message_id}\``).join('\n'));
+    }
+    if (p.extras.length) {
+      blocks.push('**📥 Déposé sans l\'avoir pris** *(ni vente, ni invendu)*\n' + p.extras.map(r =>
+        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.rawItem ?? r.item} · \`${r.message_id}\``).join('\n'));
     }
     if (p.moves.length) {
       blocks.push('**🚚 Gros retraits**\n' + p.moves.map(r =>

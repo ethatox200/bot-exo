@@ -54,7 +54,7 @@ export function computeStats(guildId, { since, until } = {}) {
   const getPlayer = (name) => {
     if (!players.has(name)) {
       players.set(name, {
-        name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
+        name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [], extras: [],
         log: [], // 📜 chaque log de drogue + comment il a été compté (/joueur logs)
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
         adjSold: 0, adjSalary: 0, adjCash: 0, adjustments: [],  // corrections manuelles (/ajuster)
@@ -66,7 +66,7 @@ export function computeStats(guildId, { since, until } = {}) {
   const getDrug = (p, item) => {
     if (!p.drugs.has(item)) {
       p.drugs.set(item, {
-        item, taken: 0, returned: 0, restocked: 0, moved: 0, inHand: 0, sold: 0,
+        item, taken: 0, returned: 0, restocked: 0, moved: 0, inHand: 0, sold: 0, extra: 0, // extra = déposé sans l'avoir pris
         purities: new Map(), // "99" -> { purity, rawItem, taken, returned, inHand, sold }
       });
     }
@@ -267,15 +267,17 @@ export function computeStats(guildId, { since, until } = {}) {
           if (!extra) break;
         }
       }
+      // Déposé sans l'avoir pris (ex : drogue fabriquée / ramenée) : ni vente, ni invendu, ni réappro
+      // (la réappro, c'est seulement la règle des 300 en 15 min ou /reappro).
       if (extra > 0) {
-        d.restocked += extra;
-        p.restocks.push({ ...e, qty: extra, partial: true });
+        d.extra += extra;
+        p.extras.push({ ...e, qty: extra });
       }
       const fromCarry = (d.carryReturned ?? 0) - before.carry;
       trace(e, [
         back ? `↩️ rendu : ${back} invendus (déduits des ventes)` : null,
         fromCarry ? `↩️ ${fromCarry} pris la semaine d'avant (déduits)` : null,
-        extra > 0 ? `📦 ${extra} en trop = réappro (il n'en avait pas pris autant à ${purityOf(e.rawItem)} %)` : null,
+        extra > 0 ? `📥 ${extra} déposés en plus : il n'en avait pas pris à ${purityOf(e.rawItem)} % (hors ventes)` : null,
       ].filter(Boolean).join(' · ') || '↩️ rendu');
     }
   }
