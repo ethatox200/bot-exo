@@ -68,7 +68,7 @@ export const gofast = declareCommand('gofast');
 /** Boutons du message explicatif (ouverts à tous). */
 export async function handleHeistButton(interaction) {
   const type = interaction.customId.split(':')[1];
-  if (!HEIST_TYPES[type]) return;
+  if (!HEIST_TYPES[type] || HEIST_TYPES[type].noButton) return interaction.reply({ content: "❌ Ce bouton n'existe plus.", flags: MessageFlags.Ephemeral });
   return declare(interaction, type, { ephemeral: true });
 }
 
@@ -78,7 +78,7 @@ function buildGuide(guild, pay) {
   const embed = new EmbedBuilder()
     .setColor(0xf39c12)
     .setAuthor({ name: guild.name, iconURL: icon ?? undefined })
-    .setTitle('🏧🏪🏠🚗 ━━ DÉCLARER UN BRAQUAGE ━━')
+    .setTitle('🏧🏪🚗 ━━ DÉCLARER UN BRAQUAGE ━━')
     .setDescription('> *Chaque braquage fait pour la famille est payé. Déclare-le ici dès que c\'est fait.*')
     .addFields(
       {
@@ -91,11 +91,11 @@ function buildGuide(guild, pay) {
       },
       {
         name: '💵 ┃ Ce que ça rapporte (salaire)',
-        value: Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} **${t.label}** : **${money(pay[k])}**`).join('\n'),
+        value: Object.entries(HEIST_TYPES).filter(([, t]) => !t.noButton).map(([k, t]) => `${t.emoji} **${t.label}** : **${money(pay[k])}**`).join('\n'),
       },
       {
         name: '⌨️ ┃ Ou avec les commandes',
-        value: Object.keys(HEIST_TYPES).map(k => `\`/${k}\``).join(' · ') + '\n`/braquages recap` — classement de la semaine',
+        value: Object.keys(HEIST_TYPES).filter(k => !HEIST_TYPES[k].noButton).map(k => `\`/${k}\``).join(' · ') + '\n`/braquages recap` — classement de la semaine',
       },
       {
         name: '⚠️ ┃ À savoir',
@@ -109,7 +109,7 @@ function buildGuide(guild, pay) {
     )
     .setFooter({ text: `${guild.name} • Braquages`, iconURL: icon ?? undefined });
   if (icon) embed.setThumbnail(icon);
-  const row = new ActionRowBuilder().addComponents(Object.entries(HEIST_TYPES).map(([k, t]) =>
+  const row = new ActionRowBuilder().addComponents(Object.entries(HEIST_TYPES).filter(([, t]) => !t.noButton).map(([k, t]) =>
     new ButtonBuilder().setCustomId(`heist:${k}`).setEmoji(t.emoji).setLabel(t.label).setStyle(ButtonStyle.Primary)));
   return { embeds: [embed], components: [row] };
 }
