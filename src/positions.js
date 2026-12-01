@@ -232,6 +232,11 @@ const BURGLARY_SALE = [
   '📍 C\'est **à l\'intérieur du tunnel** (le canal) : le **premier PNJ à gauche** en rentrant.',
 ].join('\n');
 
+const CONTAINER_PLAN = [
+  'Récupération du **plan de conteneur**, au port de Los Santos (sud).',
+  '📍 Entre dans le **grand hangar** : le PNJ est **à gauche en rentrant**, **entre le bois et le conteneur bleu**.',
+].join('\n');
+
 // Corrections apportées après coup aux lieux fournis (photo ajoutée, description complétée)
 const SEED_UPDATES = [
   {
@@ -242,12 +247,16 @@ const SEED_UPDATES = [
     key: 'vente-cambriolage-photo', name: 'Vente objet cambriolage', photo: 'vente-cambriolage-photo.jpg',
     oldDescription: 'Revente des **objets de cambriolage** (ponton de Del Perro).', description: BURGLARY_SALE,
   },
+  {
+    key: 'plan-conteneur-photo', name: 'Plan de conteneur', photo: 'plan-conteneur-photo.jpg',
+    oldDescription: 'Position du **plan de conteneur** (port de Los Santos, sud).', description: CONTAINER_PLAN,
+  },
 ];
 
 // Lieux fournis avec le bot : ajoutés UNE fois (si supprimés ensuite, ils ne reviennent pas)
 const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
-  { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
+  { name: 'Plan de conteneur', file: 'plan-conteneur.png', photo: 'plan-conteneur-photo.jpg', description: CONTAINER_PLAN },
   { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', photo: 'vente-cambriolage-photo.jpg', description: BURGLARY_SALE },
   { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
   { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', photo: 'go-fast-bateaux-photo.jpg', description: GO_FAST_BOAT },
