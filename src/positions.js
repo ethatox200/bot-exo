@@ -213,6 +213,7 @@ export async function handlePositionPick(interaction) {
 const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
   { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
+  { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
 ];
 
 export function seedPositions(guildId) {
