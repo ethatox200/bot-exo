@@ -5,6 +5,7 @@ import { recordMessage, unparsedActionLines } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { startWeeklyScheduler } from './weekly.js';
 import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js';
+import { handlePositionPick, refreshPanels, seedPositions } from './positions.js';
 import { startRestockLiveTimer } from './restockLive.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
@@ -57,6 +58,11 @@ client.once(Events.ClientReady, async (c) => {
   cleanupRooms(client).catch(err => console.error('Nettoyage vocaux :', err.message));
   // Messages guide des braquages : boutons et montants toujours à jour (ex : nouveau type ajouté)
   for (const guild of c.guilds.cache.values()) refreshGuides(client, guild).catch(err => console.error('Guide braquages :', err.message));
+  // 🗺️ Positions GPS : lieu par défaut (Fertilisant Nord) + messages des positions à jour
+  for (const guild of c.guilds.cache.values()) {
+    seedPositions(guild.id);
+    refreshPanels(client, guild).catch(err => console.error('Positions :', err.message));
+  }
 });
 
 client.on(Events.GuildCreate, registerCommands);
@@ -213,6 +219,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
   // Boutons / formulaire du message « Déclarer une absence » (ouverts à tous)
   if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('absence:')) {
     return handleAbsenceInteraction(interaction).catch(err => replyError(interaction, 'Absence', err));
+  }
+
+  // 🗺️ Menu du message des positions GPS (ouvert à tous)
+  if (interaction.isStringSelectMenu() && interaction.customId.startsWith('pos:pick')) {
+    return handlePositionPick(interaction).catch(err => replyError(interaction, 'Position', err));
   }
 
   // Inscriptions aux événements (ouvertes à tous)

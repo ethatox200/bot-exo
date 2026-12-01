@@ -78,6 +78,7 @@ const SECTIONS = [
     title: '📅 Vie du groupe', level: 'gestion',
     lines: [
       '`/event creer|annuler|liste` — événements avec inscriptions + rappel',
+      '`/position ajouter|modifier|supprimer|panneau|carte` — positions GPS : message avec menu, carte et description de chaque lieu',
       '`/sondage creer|terminer` — sondages',
     ],
   },
