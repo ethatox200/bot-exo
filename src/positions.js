@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { ActionRowBuilder, AttachmentBuilder, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { db, getSettings, setSetting } from './db.js';
 import { EPHEMERAL } from './utils.js';
 
 /**
- * 🗺️ Positions GPS : un message « panneau » avec la liste des lieux + un menu déroulant.
- * On choisit un lieu → sa capture de carte et sa description s'affichent (visible par soi seul).
+ * 🗺️ Positions GPS, comme la carte de GTA :
+ *  - un grand message avec la carte et des points numérotés dessus (le bot dessine l'image)
+ *  - un menu déroulant : on choisit un lieu → sa capture et sa description (visible par soi seul)
+ * Chaque point est placé sur une grille (ex : F4), voir /position grille.
  * Les images sont gardées dans la base (les liens Discord des pièces jointes expirent).
  */
 db.exec(`
@@ -24,36 +27,59 @@ db.exec(`
     ext      TEXT NOT NULL
   );
 `);
+const cols = db.prepare('PRAGMA table_info(positions)').all().map(c => c.name);
+if (!cols.includes('x')) db.exec('ALTER TABLE positions ADD COLUMN x REAL'); // 0 → 1 (gauche → droite)
+if (!cols.includes('y')) db.exec('ALTER TABLE positions ADD COLUMN y REAL'); // 0 → 1 (haut → bas)
 
-/** Grande carte générale affichée dans le panneau (optionnelle). */
+const MAX_PER_MENU = 25;
+const DEFAULT_MAP = readFileSync(new URL('./assets/positions/carte-gta.png', import.meta.url));
+
+// ─── Grille : colonnes A → T, lignes 1 → 14 ───────────────────────────────────
+export const GRID_COLS = 20;
+export const GRID_ROWS = 14;
+const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
+
+/** "F4" → { x, y } (centre de la case), sinon null. */
+export function parseCell(text) {
+  const m = /^\s*([a-t])\s*-?\s*(\d{1,2})\s*$/i.exec(text ?? '');
+  if (!m) return null;
+  const col = LETTERS.indexOf(m[1].toUpperCase());
+  const row = Number(m[2]);
+  if (row < 1 || row > GRID_ROWS) return null;
+  return { x: (col + 0.5) / GRID_COLS, y: (row - 0.5) / GRID_ROWS };
+}
+export const cellOf = (p) => (p.x == null ? null
+  : `${LETTERS[Math.min(GRID_COLS - 1, Math.floor(p.x * GRID_COLS))]}${Math.min(GRID_ROWS, Math.floor(p.y * GRID_ROWS) + 1)}`);
+
+// ─── Données ──────────────────────────────────────────────────────────────────
+export const listPositions = (guildId) =>
+  db.prepare('SELECT id, name, description, x, y FROM positions WHERE guild_id = ? ORDER BY name COLLATE NOCASE').all(guildId);
+export const findPosition = (guildId, name) =>
+  db.prepare('SELECT * FROM positions WHERE guild_id = ? AND lower(name) = lower(?)').get(guildId, name.trim());
+const getPosition = (guildId, id) => db.prepare('SELECT * FROM positions WHERE guild_id = ? AND id = ?').get(guildId, id);
+
+export function addPosition(guildId, name, description, image, ext, spot = null) {
+  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(guildId, name.trim(), description, image, ext, Date.now(), spot?.x ?? null, spot?.y ?? null).lastInsertRowid);
+}
+export function updatePosition(guildId, id, fields) {
+  const cur = getPosition(guildId, id);
+  if (!cur) return false;
+  const n = { ...cur, ...fields };
+  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ?, x = ?, y = ? WHERE id = ?')
+    .run(n.name, n.description, n.image, n.image_ext, n.x, n.y, id);
+  return true;
+}
+export const deletePosition = (guildId, id) => db.prepare('DELETE FROM positions WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;
+
+/** Carte de fond : celle envoyée avec /position carte, sinon la carte GTA fournie avec le bot. */
 export const getMap = (guildId) => db.prepare('SELECT image, ext FROM positions_map WHERE guild_id = ?').get(guildId);
 export function setMap(guildId, image, ext) {
   if (!image) return db.prepare('DELETE FROM positions_map WHERE guild_id = ?').run(guildId);
   db.prepare('INSERT INTO positions_map (guild_id, image, ext) VALUES (?, ?, ?) ON CONFLICT(guild_id) DO UPDATE SET image = excluded.image, ext = excluded.ext')
     .run(guildId, image, ext);
 }
-
-const MAX_PER_MENU = 25;
-
-export const listPositions = (guildId) =>
-  db.prepare('SELECT id, name, description FROM positions WHERE guild_id = ? ORDER BY name COLLATE NOCASE').all(guildId);
-export const findPosition = (guildId, name) =>
-  db.prepare('SELECT * FROM positions WHERE guild_id = ? AND lower(name) = lower(?)').get(guildId, name.trim());
-const getPosition = (guildId, id) => db.prepare('SELECT * FROM positions WHERE guild_id = ? AND id = ?').get(guildId, id);
-
-export function addPosition(guildId, name, description, image, ext) {
-  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(guildId, name.trim(), description, image, ext, Date.now()).lastInsertRowid);
-}
-export function updatePosition(guildId, id, fields) {
-  const cur = getPosition(guildId, id);
-  if (!cur) return false;
-  const next = { ...cur, ...fields };
-  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ? WHERE id = ?')
-    .run(next.name, next.description, next.image, next.image_ext, id);
-  return true;
-}
-export const deletePosition = (guildId, id) => db.prepare('DELETE FROM positions WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;
+const baseMap = (guildId) => (getMap(guildId)?.image ? Buffer.from(getMap(guildId).image) : DEFAULT_MAP);
 
 /** Télécharge une pièce jointe (image) → { buffer, ext } ou une erreur lisible. */
 export async function downloadImage(attachment) {
@@ -65,37 +91,74 @@ export async function downloadImage(attachment) {
   return { buffer: Buffer.from(await res.arrayBuffer()), ext };
 }
 
-/** Fiche d'un lieu : embed + image en pièce jointe. */
+// ─── Dessin de la carte ───────────────────────────────────────────────────────
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&apos;' }[c]));
+const FONT = 'DejaVu Sans, Arial, sans-serif';
+
+/** Carte avec les points numérotés (style GTA) → PNG. Avec `grid`, ajoute la grille A-T / 1-14. */
+export async function renderMap(guildId, { grid = false } = {}) {
+  const img = sharp(baseMap(guildId));
+  const { width: W, height: H } = await img.metadata();
+  const s = Math.max(0.6, W / 1460); // taille des points proportionnelle à l'image
+  const parts = [];
+
+  if (grid) {
+    for (let c = 0; c <= GRID_COLS; c++) {
+      const x = (c / GRID_COLS) * W;
+      parts.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#ffffff" stroke-opacity="0.35" stroke-width="${1.5 * s}"/>`);
+      if (c < GRID_COLS) parts.push(`<text x="${x + W / GRID_COLS / 2}" y="${18 * s}" fill="#ffd400" font-family="${FONT}" font-weight="bold" font-size="${17 * s}" text-anchor="middle" stroke="#000" stroke-width="${3 * s}" paint-order="stroke">${LETTERS[c]}</text>`);
+    }
+    for (let r = 0; r <= GRID_ROWS; r++) {
+      const y = (r / GRID_ROWS) * H;
+      parts.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#ffffff" stroke-opacity="0.35" stroke-width="${1.5 * s}"/>`);
+      if (r < GRID_ROWS) parts.push(`<text x="${6 * s}" y="${y + H / GRID_ROWS / 2 + 6 * s}" fill="#ffd400" font-family="${FONT}" font-weight="bold" font-size="${17 * s}" stroke="#000" stroke-width="${3 * s}" paint-order="stroke">${r + 1}</text>`);
+    }
+  }
+
+  listPositions(guildId).forEach((p, i) => {
+    if (p.x == null) return;
+    const x = p.x * W;
+    const y = p.y * H;
+    const r = 15 * s;
+    const label = esc(p.name.slice(0, 30));
+    const tw = (label.length * 8.2 + 14) * s; // largeur approximative de l'étiquette
+    const lx = x + tw + r + 8 * s > W ? x - r - 6 * s - tw : x + r + 6 * s; // étiquette à gauche si trop près du bord
+    parts.push(
+      `<circle cx="${x}" cy="${y}" r="${r + 5 * s}" fill="#e74c3c" fill-opacity="0.35"/>`,
+      `<circle cx="${x}" cy="${y}" r="${r}" fill="#e74c3c" stroke="#ffffff" stroke-width="${3 * s}"/>`,
+      `<text x="${x}" y="${y + 5.5 * s}" fill="#ffffff" font-family="${FONT}" font-weight="bold" font-size="${15 * s}" text-anchor="middle">${i + 1}</text>`,
+      `<rect x="${lx}" y="${y - 12 * s}" width="${tw}" height="${24 * s}" rx="${5 * s}" fill="#000000" fill-opacity="0.78"/>`,
+      `<text x="${lx + 7 * s}" y="${y + 5 * s}" fill="#ffffff" font-family="${FONT}" font-weight="bold" font-size="${14 * s}">${label}</text>`,
+    );
+  });
+
+  if (!parts.length) return img.png().toBuffer();
+  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${parts.join('')}</svg>`);
+  return img.composite([{ input: svg, top: 0, left: 0 }]).png().toBuffer();
+}
+
+// ─── Messages ─────────────────────────────────────────────────────────────────
+/** Fiche d'un lieu : embed + sa capture en pièce jointe. */
 export function positionMessage(p) {
   const file = p.image ? new AttachmentBuilder(Buffer.from(p.image), { name: `position.${p.image_ext || 'png'}` }) : null;
+  const cell = cellOf(p);
   const embed = new EmbedBuilder()
     .setColor(0xe74c3c)
     .setTitle(`📍 ${p.name}`)
-    .setDescription(p.description || '*Pas de description.*');
+    .setDescription([p.description || '*Pas de description.*', cell ? `\n🗺️ Sur la carte : case **${cell}**` : null].filter(Boolean).join('\n'));
   if (file) embed.setImage(`attachment://position.${p.image_ext || 'png'}`);
   return { embeds: [embed], files: file ? [file] : [] };
 }
 
-/** Message panneau : liste numérotée + menus déroulants (25 lieux par menu, 5 menus max). */
-function buildPanel(guild) {
+/** Grand message : la carte en image (affichée en grand, sans cadre) + liste + menus. */
+async function buildPanel(guild) {
   const list = listPositions(guild.id);
-  const embed = new EmbedBuilder()
-    .setColor(0xe74c3c)
-    .setAuthor({ name: guild.name, iconURL: guild.iconURL() ?? undefined })
-    .setTitle('🗺️ ━━ POSITIONS GPS ━━')
-    .setDescription([
-      list.length ? list.map((p, i) => `**${i + 1}.** 📍 ${p.name}`).join('\n').slice(0, 3800) : '*Aucune position pour l\'instant.*',
-      '',
-      '👇 **Choisis un lieu dans le menu** pour voir sa carte et sa description *(visible par toi seul)*.',
-    ].join('\n'))
-    .setFooter({ text: `${guild.name} • Positions` });
-
-  const files = [];
-  const map = getMap(guild.id); // grande carte générale (optionnelle)
-  if (map) {
-    files.push(new AttachmentBuilder(Buffer.from(map.image), { name: `carte.${map.ext}` }));
-    embed.setImage(`attachment://carte.${map.ext}`);
-  }
+  const content = [
+    '# 🗺️ POSITIONS GPS',
+    list.length ? list.map((p, i) => `**${i + 1}.** 📍 ${p.name}${p.x == null ? ' *(pas sur la carte)*' : ''}`).join('\n') : '*Aucune position pour l\'instant.*',
+    '',
+    '-# 👇 Choisis un lieu dans le menu pour voir sa capture et sa description (visible par toi seul).',
+  ].join('\n');
 
   const components = [];
   for (let i = 0; i < Math.min(list.length, MAX_PER_MENU * 5); i += MAX_PER_MENU) {
@@ -105,16 +168,17 @@ function buildPanel(guild) {
       .setPlaceholder(list.length > MAX_PER_MENU ? `📍 Choisis un lieu (${i + 1}-${i + chunk.length})…` : '📍 Choisis un lieu…')
       .addOptions(chunk.map((p, j) => ({
         label: `${i + j + 1}. ${p.name}`.slice(0, 100),
-        description: p.description ? p.description.replace(/\s+/g, ' ').slice(0, 100) : undefined,
+        description: p.description ? p.description.replace(/[*_`]/g, '').replace(/\s+/g, ' ').slice(0, 100) : undefined,
         value: String(p.id),
       })))));
   }
-  return { embeds: [embed], components, files, attachments: [] };
+  const map = new AttachmentBuilder(await renderMap(guild.id), { name: 'carte-positions.png' });
+  return { content: content.length > 2000 ? `${content.slice(0, 1990)}…` : content, embeds: [], components, files: [map], attachments: [], allowedMentions: { parse: [] } };
 }
 
 /** Poste un panneau dans un salon et le retient (mis à jour à chaque changement). */
 export async function postPanel(channel) {
-  const msg = await channel.send(buildPanel(channel.guild));
+  const msg = await channel.send(await buildPanel(channel.guild));
   const refs = (getSettings(channel.guildId).positions_panels ?? []).filter(r => r.messageId !== msg.id);
   setSetting(channel.guildId, 'positions_panels', [...refs, { channelId: channel.id, messageId: msg.id }].slice(-10));
   return msg;
@@ -122,13 +186,16 @@ export async function postPanel(channel) {
 
 /** Met à jour tous les panneaux déjà postés. Retourne le nombre modifié. */
 export async function refreshPanels(client, guild) {
+  const refs = getSettings(guild.id).positions_panels ?? [];
+  if (!refs.length) return 0;
+  const payload = await buildPanel(guild);
   const kept = [];
   let updated = 0;
-  for (const ref of getSettings(guild.id).positions_panels ?? []) {
+  for (const ref of refs) {
     const channel = await client.channels.fetch(ref.channelId).catch(() => null);
     const message = await channel?.messages.fetch(ref.messageId).catch(() => null);
     if (!message) continue; // supprimé : on l'oublie
-    await message.edit(buildPanel(guild)).then(() => updated++).catch(err => console.error('Panneau positions :', err.message));
+    await message.edit(payload).then(() => updated++).catch(err => console.error('Panneau positions :', err.message));
     kept.push(ref);
   }
   setSetting(guild.id, 'positions_panels', kept);

@@ -7,6 +7,7 @@
     "start": "node --env-file=.env --disable-warning=ExperimentalWarning src/index.js"
   },
   "dependencies": {
-    "discord.js": "^14.28.1"
+    "discord.js": "^14.28.1",
+    "sharp": "^0.34.5"
   }
 }

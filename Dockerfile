@@ -2,9 +2,9 @@
 # Node 24 : nécessaire pour la base de données intégrée (node:sqlite)
 FROM node:24-slim
 
-# Fuseau horaire (clôture du lundi 00h à l'heure française)
+# Fuseau horaire (clôture du lundi 00h à l'heure française) + police pour écrire sur la carte des positions
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tzdata \
+ && apt-get install -y --no-install-recommends tzdata fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 ENV TZ=Europe/Paris \
     NODE_ENV=production

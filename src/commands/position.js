@@ -1,7 +1,7 @@
-import { SlashCommandBuilder } from 'discord.js';
+import { AttachmentBuilder, SlashCommandBuilder } from 'discord.js';
 import {
-  addPosition, deletePosition, downloadImage, findPosition, listPositions, positionMessage,
-  postPanel, refreshPanels, setMap, updatePosition,
+  addPosition, cellOf, deletePosition, downloadImage, findPosition, GRID_ROWS, listPositions, parseCell,
+  positionMessage, postPanel, refreshPanels, renderMap, setMap, updatePosition,
 } from '../positions.js';
 import { logAction } from '../audit.js';
 import { EPHEMERAL, resolvePostChannel } from '../utils.js';
@@ -16,7 +16,12 @@ export default {
     .addSubcommand(sc => sc.setName('ajouter').setDescription('Ajoute un lieu avec sa capture de carte')
       .addStringOption(o => o.setName('nom').setDescription('Nom du lieu (ex : Fertilisant Nord)').setRequired(true).setMaxLength(80))
       .addAttachmentOption(o => o.setName('image').setDescription('Capture de la carte / GPS').setRequired(true))
-      .addStringOption(o => o.setName('description').setDescription('Ce que c\'est, comment y aller…').setMaxLength(1000)))
+      .addStringOption(o => o.setName('description').setDescription('Ce que c\'est, comment y aller…').setMaxLength(1000))
+      .addStringOption(o => o.setName('case').setDescription('Case sur la grande carte, ex : F4 (voir /position grille)').setMaxLength(4)))
+    .addSubcommand(sc => sc.setName('placer').setDescription('Place (ou déplace) un lieu sur la grande carte')
+      .addStringOption(nameOption)
+      .addStringOption(o => o.setName('case').setDescription('Case, ex : F4 (voir /position grille) · vide = enlever de la carte').setMaxLength(4)))
+    .addSubcommand(sc => sc.setName('grille').setDescription('Affiche la carte avec la grille pour trouver la case d\'un lieu'))
     .addSubcommand(sc => sc.setName('modifier').setDescription('Change l\'image, la description ou le nom d\'un lieu')
       .addStringOption(nameOption)
       .addAttachmentOption(o => o.setName('image').setDescription('Nouvelle capture'))
@@ -27,8 +32,8 @@ export default {
     .addSubcommand(sc => sc.setName('panneau').setDescription('Poste le message des positions (avec le menu) dans un salon')
       .addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(...TEXT_CHANNELS))
       .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon')))
-    .addSubcommand(sc => sc.setName('carte').setDescription('Grande carte affichée dans le message des positions (vide = l\'enlever)')
-      .addAttachmentOption(o => o.setName('image').setDescription('Image de la carte (vide = enlever)'))),
+    .addSubcommand(sc => sc.setName('carte').setDescription('Change la carte de fond (vide = carte GTA par défaut)')
+      .addAttachmentOption(o => o.setName('image').setDescription('Image de la carte (vide = carte GTA par défaut)'))),
 
   async autocomplete(interaction) {
     const q = interaction.options.getFocused().toLowerCase();
@@ -51,6 +56,22 @@ export default {
       return interaction.editReply(`🗺️ Message des positions posté dans ${channel}. Il se met à jour tout seul quand tu ajoutes / modifies un lieu.`);
     }
 
+    if (sub === 'grille') {
+      await interaction.deferReply(EPHEMERAL);
+      const png = await renderMap(gid, { grid: true });
+      return interaction.editReply({
+        content: '🗺️ Repère la **case** du lieu (lettre en haut + numéro à gauche), puis `/position placer nom:… case:F4`.',
+        files: [new AttachmentBuilder(png, { name: 'grille.png' })],
+      });
+    }
+
+    // Case de la grille (ajouter / placer)
+    const cellText = interaction.options.getString('case');
+    const spot = cellText ? parseCell(cellText) : null;
+    if (cellText && !spot) {
+      return interaction.reply({ content: `❌ Case invalide : **${cellText}**. Une lettre de A à T + un numéro de 1 à ${GRID_ROWS}, ex : \`F4\` (voir \`/position grille\`).`, ...EPHEMERAL });
+    }
+
     if (sub === 'voir') {
       const p = findPosition(gid, name);
       if (!p) return interaction.reply({ content: `❌ Aucun lieu **${name}**.`, ...EPHEMERAL });
@@ -68,17 +89,20 @@ export default {
     let text;
     if (sub === 'carte') {
       setMap(gid, img?.buffer ?? null, img?.ext);
-      text = img ? '🗺️ Grande carte ajoutée au message des positions.' : '🗺️ Grande carte enlevée.';
+      text = img ? '🗺️ Nouvelle carte de fond (les points gardent leur case).' : '🗺️ Carte GTA par défaut remise.';
     } else if (sub === 'ajouter') {
       if (findPosition(gid, name)) return interaction.editReply(`❌ **${name}** existe déjà : utilise \`/position modifier\`.`);
-      addPosition(gid, name, description, img.buffer, img.ext);
-      text = `📍 **${name}** ajouté.`;
+      addPosition(gid, name, description, img.buffer, img.ext, spot);
+      text = `📍 **${name}** ajouté${spot ? ` (case **${cellText.toUpperCase().replace(/\s|-/g, '')}**)` : ' — pas encore sur la carte : `/position placer`'}.`;
     } else {
       const p = findPosition(gid, name);
       if (!p) return interaction.editReply(`❌ Aucun lieu **${name}**.`);
       if (sub === 'supprimer') {
         deletePosition(gid, p.id);
         text = `🗑️ **${p.name}** supprimé.`;
+      } else if (sub === 'placer') {
+        updatePosition(gid, p.id, { x: spot?.x ?? null, y: spot?.y ?? null });
+        text = spot ? `📍 **${p.name}** placé sur la carte (case **${cellOf(spot)}**).` : `📍 **${p.name}** enlevé de la carte.`;
       } else {
         const newName = interaction.options.getString('nouveau_nom')?.trim();
         if (newName && newName.toLowerCase() !== p.name.toLowerCase() && findPosition(gid, newName)) {
