@@ -221,13 +221,27 @@ export async function handlePositionPick(interaction) {
   return interaction.reply({ ...positionMessage(p), ...EPHEMERAL });
 }
 
+const GO_FAST_BOAT = [
+  'Point de rendez-vous du **go fast en bateau** : sur la plage de **Marina Beach**, au nord de Paleto Bay.',
+  '📍 Le contact attend **sous le ponton en bois**, à l\'abri des regards.',
+  '🚤 Arrive par la mer ou par la plage, discrètement, sans attirer la police.',
+].join('\n');
+
+// Corrections apportées après coup aux lieux fournis (photo ajoutée, description complétée)
+const SEED_UPDATES = [
+  {
+    key: 'go-fast-bateaux-photo', name: 'Go fast bateaux', photo: 'go-fast-bateaux-photo.jpg',
+    oldDescription: 'Départ du **go fast en bateau** (Marina Beach, nord de Paleto Bay).', description: GO_FAST_BOAT,
+  },
+];
+
 // Lieux fournis avec le bot : ajoutés UNE fois (si supprimés ensuite, ils ne reviennent pas)
 const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
   { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
   { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
   { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
-  { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', description: 'Départ du **go fast en bateau** (Marina Beach, nord de Paleto Bay).' },
+  { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', photo: 'go-fast-bateaux-photo.jpg', description: GO_FAST_BOAT },
   {
     name: 'Zone de purification de drogue', file: 'zone-purification.png', photo: 'zone-purification-photo.jpg',
     description: 'Zone de **purification de la drogue**.\n⚠️ La zone est amenée à **changer souvent**, selon si la position est trop repérée par la police.',
@@ -253,6 +267,26 @@ export function seedPositions(guildId) {
     }
   }
   if (changed) setSetting(guildId, 'positions_seeds', [...done]);
+
+  // Mises à jour des lieux déjà ajoutés (une seule fois chacune, sans écraser ce que le staff a changé)
+  const updates = new Set(getSettings(guildId).positions_seed_updates ?? []);
+  let updChanged = false;
+  for (const u of SEED_UPDATES) {
+    if (updates.has(u.key)) continue;
+    updates.add(u.key);
+    updChanged = true;
+    const p = findPosition(guildId, u.name);
+    if (!p) continue; // supprimé par le staff : on ne le recrée pas
+    try {
+      const fields = {};
+      if (u.photo && !p.photo) Object.assign(fields, { photo: readFileSync(new URL(`./assets/positions/${u.photo}`, import.meta.url)), photo_ext: u.photo.split('.').pop() });
+      if (u.description && p.description === u.oldDescription) fields.description = u.description;
+      if (Object.keys(fields).length) updatePosition(guildId, p.id, fields);
+    } catch (err) {
+      console.error('Mise à jour position :', err.message);
+    }
+  }
+  if (updChanged) setSetting(guildId, 'positions_seed_updates', [...updates]);
 }
 
 /** Carte de fond envoyée (souvent énorme, ex : 8000 px) → réduite à 2400 px max, en JPEG (léger pour Discord). */
