@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { ActionRowBuilder, AttachmentBuilder, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
+import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { db, getSettings, setSetting } from './db.js';
 import { EPHEMERAL } from './utils.js';
 
@@ -32,6 +32,7 @@ if (!cols.includes('x')) db.exec('ALTER TABLE positions ADD COLUMN x REAL'); // 
 if (!cols.includes('y')) db.exec('ALTER TABLE positions ADD COLUMN y REAL'); // 0 → 1 (haut → bas)
 if (!cols.includes('photo')) db.exec('ALTER TABLE positions ADD COLUMN photo BLOB'); // photo de l'endroit (en plus de la capture GPS)
 if (!cols.includes('photo_ext')) db.exec('ALTER TABLE positions ADD COLUMN photo_ext TEXT');
+if (!cols.includes('emoji')) db.exec('ALTER TABLE positions ADD COLUMN emoji TEXT'); // emoji du lieu (carte + bouton)
 
 const MAX_PER_MENU = 25;
 const DEFAULT_MAP = readFileSync(new URL('./assets/positions/carte-gta.png', import.meta.url));
@@ -55,22 +56,63 @@ export const cellOf = (p) => (p.x == null ? null
 
 // ─── Données ──────────────────────────────────────────────────────────────────
 export const listPositions = (guildId) =>
-  db.prepare('SELECT id, name, description, x, y FROM positions WHERE guild_id = ? ORDER BY name COLLATE NOCASE').all(guildId);
+  db.prepare('SELECT id, name, description, x, y, emoji FROM positions WHERE guild_id = ? ORDER BY name COLLATE NOCASE').all(guildId);
 export const findPosition = (guildId, name) =>
   db.prepare('SELECT * FROM positions WHERE guild_id = ? AND lower(name) = lower(?)').get(guildId, name.trim());
 const getPosition = (guildId, id) => db.prepare('SELECT * FROM positions WHERE guild_id = ? AND id = ?').get(guildId, id);
 
-export function addPosition(guildId, name, description, image, ext, spot = null, photo = null) {
-  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at, x, y, photo, photo_ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guildId, name.trim(), description, image, ext, Date.now(), spot?.x ?? null, spot?.y ?? null, photo?.buffer ?? null, photo?.ext ?? null).lastInsertRowid);
+export function addPosition(guildId, name, description, image, ext, spot = null, photo = null, emoji = null) {
+  return Number(db.prepare('INSERT INTO positions (guild_id, name, description, image, image_ext, created_at, x, y, photo, photo_ext, emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(guildId, name.trim(), description, image, ext, Date.now(), spot?.x ?? null, spot?.y ?? null, photo?.buffer ?? null, photo?.ext ?? null, emoji).lastInsertRowid);
 }
 export function updatePosition(guildId, id, fields) {
   const cur = getPosition(guildId, id);
   if (!cur) return false;
   const n = { ...cur, ...fields };
-  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ?, x = ?, y = ?, photo = ?, photo_ext = ? WHERE id = ?')
-    .run(n.name, n.description, n.image, n.image_ext, n.x, n.y, n.photo, n.photo_ext, id);
+  db.prepare('UPDATE positions SET name = ?, description = ?, image = ?, image_ext = ?, x = ?, y = ?, photo = ?, photo_ext = ?, emoji = ? WHERE id = ?')
+    .run(n.name, n.description, n.image, n.image_ext, n.x, n.y, n.photo, n.photo_ext, n.emoji, id);
   return true;
+}
+
+// ─── Emojis des lieux ─────────────────────────────────────────────────────────
+export const DEFAULT_EMOJI = '📍';
+export const emojiOf = (p) => p.emoji || DEFAULT_EMOJI;
+
+/** Texte tapé → emoji valide (emoji classique ou emoji du serveur <:nom:id>), sinon null. */
+export function parseEmoji(text) {
+  const t = (text ?? '').trim();
+  const custom = /^<a?:\w{2,32}:\d{15,25}>$/.exec(t);
+  if (custom) return t;
+  // Un seul emoji (avec ses variantes : couleur de peau, drapeaux, ZWJ…)
+  const seg = [...new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(t)];
+  if (seg.length !== 1 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u{1F1E6}-\u{1F1FF}]/u.test(t)) return null;
+  return t;
+}
+
+/**
+ * Image d'un emoji pour la dessiner sur la carte : dessins Twemoji (libres) ou emoji du serveur.
+ * Gardée en mémoire. null si téléchargement impossible (on dessine alors un rond de couleur).
+ */
+const emojiCache = new Map();
+async function emojiPng(emoji, size) {
+  const key = `${emoji}|${size}`;
+  if (emojiCache.has(key)) return emojiCache.get(key);
+  let url;
+  const custom = /^<(a?):\w+:(\d+)>$/.exec(emoji);
+  if (custom) {
+    url = `https://cdn.discordapp.com/emojis/${custom[2]}.png?size=96`;
+  } else {
+    let cps = [...emoji].map(c => c.codePointAt(0).toString(16));
+    if (!cps.includes('200d')) cps = cps.filter(c => c !== 'fe0f'); // règle des noms de fichiers Twemoji
+    url = `https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/svg/${cps.join('-')}.svg`;
+  }
+  let png = null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (res.ok) png = await sharp(Buffer.from(await res.arrayBuffer()), { density: 300 }).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+  } catch { /* pas d'internet / emoji inconnu : rond de couleur */ }
+  if (png && emojiCache.size < 500) emojiCache.set(key, png); // échec : on réessaiera la prochaine fois
+  return png;
 }
 export const deletePosition = (guildId, id) => db.prepare('DELETE FROM positions WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;
 
@@ -117,26 +159,36 @@ export async function renderMap(guildId, { grid = false } = {}) {
     }
   }
 
-  listPositions(guildId).forEach((p, i) => {
-    if (p.x == null) return;
+  // Points : pastille sombre bordée de blanc + emoji du lieu dessus + étiquette avec le nom
+  const emojis = [];
+  const r = Math.round(19 * s);
+  const ePx = Math.round(26 * s);
+  for (const p of listPositions(guildId)) {
+    if (p.x == null) continue;
     const x = p.x * W;
     const y = p.y * H;
-    const r = 15 * s;
     const label = esc(p.name.slice(0, 30));
     const tw = (label.length * 8.2 + 14) * s; // largeur approximative de l'étiquette
     const lx = x + tw + r + 8 * s > W ? x - r - 6 * s - tw : x + r + 6 * s; // étiquette à gauche si trop près du bord
+    const png = await emojiPng(emojiOf(p), ePx);
     parts.push(
-      `<circle cx="${x}" cy="${y}" r="${r + 5 * s}" fill="#e74c3c" fill-opacity="0.35"/>`,
-      `<circle cx="${x}" cy="${y}" r="${r}" fill="#e74c3c" stroke="#ffffff" stroke-width="${3 * s}"/>`,
-      `<text x="${x}" y="${y + 5.5 * s}" fill="#ffffff" font-family="${FONT}" font-weight="bold" font-size="${15 * s}" text-anchor="middle">${i + 1}</text>`,
+      `<circle cx="${x}" cy="${y}" r="${r + 4 * s}" fill="#000000" fill-opacity="0.35"/>`,
+      `<circle cx="${x}" cy="${y}" r="${r}" fill="${png ? '#1e1f22' : '#e74c3c'}" fill-opacity="0.92" stroke="#ffffff" stroke-width="${2.5 * s}"/>`,
       `<rect x="${lx}" y="${y - 12 * s}" width="${tw}" height="${24 * s}" rx="${5 * s}" fill="#000000" fill-opacity="0.78"/>`,
       `<text x="${lx + 7 * s}" y="${y + 5 * s}" fill="#ffffff" font-family="${FONT}" font-weight="bold" font-size="${14 * s}">${label}</text>`,
     );
-  });
+    if (png) {
+      emojis.push({
+        input: png,
+        left: Math.max(0, Math.min(W - ePx, Math.round(x - ePx / 2))),
+        top: Math.max(0, Math.min(H - ePx, Math.round(y - ePx / 2))),
+      });
+    }
+  }
 
   if (!parts.length) return img.jpeg({ quality: 88 }).toBuffer();
   const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${parts.join('')}</svg>`);
-  return img.composite([{ input: svg, top: 0, left: 0 }]).jpeg({ quality: 88 }).toBuffer();
+  return img.composite([{ input: svg, top: 0, left: 0 }, ...emojis]).jpeg({ quality: 88 }).toBuffer();
 }
 
 // ─── Messages ─────────────────────────────────────────────────────────────────
@@ -146,7 +198,7 @@ export function positionMessage(p) {
   const cell = cellOf(p);
   const embed = new EmbedBuilder()
     .setColor(0xe74c3c)
-    .setTitle(`📍 ${p.name}`)
+    .setTitle(`${emojiOf(p)} ${p.name}`)
     .setDescription([p.description || '*Pas de description.*', cell ? `\n🗺️ Sur la carte : case **${cell}**` : null].filter(Boolean).join('\n'));
   if (p.image) {
     const name = `gps.${p.image_ext || 'png'}`;
@@ -162,24 +214,32 @@ export function positionMessage(p) {
   return { embeds, files };
 }
 
-/** Grand message : la carte en image (affichée en grand, sans cadre) + liste + menus. */
+/** Grand message : la carte en image (affichée en grand, sans cadre) + un bouton par lieu (ou des menus si > 25). */
 async function buildPanel(guild) {
   const list = listPositions(guild.id);
+  const useButtons = list.length <= 25;
   const content = [
     '# 🗺️ POSITIONS GPS',
-    list.length ? list.map((p, i) => `**${i + 1}.** 📍 ${p.name}${p.x == null ? ' *(pas sur la carte)*' : ''}`).join('\n') : '*Aucune position pour l\'instant.*',
+    list.length ? list.map(p => `${emojiOf(p)} **${p.name}**${p.x == null ? ' *(pas sur la carte)*' : ''}`).join('\n') : '*Aucune position pour l\'instant.*',
     '',
-    '-# 👇 Choisis un lieu dans le menu pour voir sa capture et sa description (visible par toi seul).',
+    `-# 👇 ${useButtons ? 'Clique sur un lieu' : 'Choisis un lieu dans le menu'} pour voir ses photos et sa description (visible par toi seul).`,
   ].join('\n');
 
   const components = [];
-  for (let i = 0; i < Math.min(list.length, MAX_PER_MENU * 5); i += MAX_PER_MENU) {
+  if (useButtons) {
+    for (let i = 0; i < list.length; i += 5) {
+      components.push(new ActionRowBuilder().addComponents(list.slice(i, i + 5).map(p => new ButtonBuilder()
+        .setCustomId(`pos:show:${p.id}`).setEmoji(emojiOf(p)).setLabel(p.name.slice(0, 80)).setStyle(ButtonStyle.Secondary))));
+    }
+  }
+  for (let i = 0; !useButtons && i < Math.min(list.length, MAX_PER_MENU * 5); i += MAX_PER_MENU) {
     const chunk = list.slice(i, i + MAX_PER_MENU);
     components.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
       .setCustomId(`pos:pick:${i}`)
       .setPlaceholder(list.length > MAX_PER_MENU ? `📍 Choisis un lieu (${i + 1}-${i + chunk.length})…` : '📍 Choisis un lieu…')
-      .addOptions(chunk.map((p, j) => ({
-        label: `${i + j + 1}. ${p.name}`.slice(0, 100),
+      .addOptions(chunk.map(p => ({
+        label: p.name.slice(0, 100),
+        emoji: emojiOf(p),
         description: p.description ? p.description.replace(/[*_`]/g, '').replace(/\s+/g, ' ').slice(0, 100) : undefined,
         value: String(p.id),
       })))));
@@ -214,9 +274,10 @@ export async function refreshPanels(client, guild) {
   return updated;
 }
 
-/** Menu du panneau (ouvert à tous) : affiche le lieu choisi, en privé. */
+/** Bouton ou menu du panneau (ouvert à tous) : affiche le lieu choisi, en privé. */
 export async function handlePositionPick(interaction) {
-  const p = getPosition(interaction.guildId, Number(interaction.values[0]));
+  const id = interaction.isButton?.() ? interaction.customId.split(':')[2] : interaction.values[0];
+  const p = getPosition(interaction.guildId, Number(id));
   if (!p) return interaction.reply({ content: '❌ Ce lieu n\'existe plus.', ...EPHEMERAL });
   return interaction.reply({ ...positionMessage(p), ...EPHEMERAL });
 }
@@ -253,6 +314,17 @@ const SEED_UPDATES = [
   },
 ];
 
+// Emoji de chaque lieu fourni (carte + bouton)
+const SEED_EMOJIS = {
+  'Fertilisant Nord': '🌱',
+  'Plan de conteneur': '📦',
+  'Vente objet cambriolage': '💰',
+  'Go fast voiture': '🚗',
+  'Go fast bateaux': '🚤',
+  'Zone de purification de drogue': '🧪',
+  'Revente objet conteneurs': '🏷️',
+};
+
 // Lieux fournis avec le bot : ajoutés UNE fois (si supprimés ensuite, ils ne reviennent pas)
 const SEEDS = [
   { name: 'Fertilisant Nord', file: 'fertilisant-nord.png', description: 'Position du **fertilisant** (nord).' },
@@ -283,7 +355,7 @@ export function seedPositions(guildId) {
     try {
       const img = readFileSync(new URL(`./assets/positions/${seed.file}`, import.meta.url));
       const photo = seed.photo ? { buffer: readFileSync(new URL(`./assets/positions/${seed.photo}`, import.meta.url)), ext: seed.photo.split('.').pop() } : null;
-      addPosition(guildId, seed.name, seed.description, img, 'png', null, photo);
+      addPosition(guildId, seed.name, seed.description, img, 'png', null, photo, SEED_EMOJIS[seed.name] ?? null);
     } catch (err) {
       console.error('Position par défaut :', err.message);
     }
@@ -306,6 +378,15 @@ export function seedPositions(guildId) {
       if (Object.keys(fields).length) updatePosition(guildId, p.id, fields);
     } catch (err) {
       console.error('Mise à jour position :', err.message);
+    }
+  }
+  // Emojis : donnés une fois aux lieux fournis qui n'en ont pas encore
+  if (!updates.has('emojis-v1')) {
+    updates.add('emojis-v1');
+    updChanged = true;
+    for (const [name, emoji] of Object.entries(SEED_EMOJIS)) {
+      const p = findPosition(guildId, name);
+      if (p && !p.emoji) updatePosition(guildId, p.id, { emoji });
     }
   }
   if (updChanged) setSetting(guildId, 'positions_seed_updates', [...updates]);

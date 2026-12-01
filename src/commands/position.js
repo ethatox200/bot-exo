@@ -1,7 +1,7 @@
 import { AttachmentBuilder, SlashCommandBuilder } from 'discord.js';
 import {
   addPosition, cellOf, deletePosition, downloadImage, findPosition, GRID_ROWS, listPositions, parseCell,
-  positionMessage, postPanel, prepareMap, refreshPanels, renderMap, setMap, updatePosition,
+  parseEmoji, positionMessage, postPanel, prepareMap, refreshPanels, renderMap, setMap, updatePosition,
 } from '../positions.js';
 import { logAction } from '../audit.js';
 import { EPHEMERAL, resolvePostChannel } from '../utils.js';
@@ -18,7 +18,8 @@ export default {
       .addAttachmentOption(o => o.setName('image').setDescription('Capture de la carte / GPS').setRequired(true))
       .addStringOption(o => o.setName('description').setDescription('Ce que c\'est, comment y aller…').setMaxLength(1000))
       .addStringOption(o => o.setName('case').setDescription('Case sur la grande carte, ex : F4 (voir /position grille)').setMaxLength(4))
-      .addAttachmentOption(o => o.setName('photo').setDescription('Photo de l\'endroit en jeu (en plus de la capture GPS)')))
+      .addAttachmentOption(o => o.setName('photo').setDescription('Photo de l\'endroit en jeu (en plus de la capture GPS)'))
+      .addStringOption(o => o.setName('emoji').setDescription('Emoji du lieu sur la carte et le bouton, ex : 🚗 (défaut 📍)').setMaxLength(60)))
     .addSubcommand(sc => sc.setName('placer').setDescription('Place (ou déplace) un lieu sur la grande carte')
       .addStringOption(nameOption)
       .addStringOption(o => o.setName('case').setDescription('Case, ex : F4 (voir /position grille) · vide = enlever de la carte').setMaxLength(4)))
@@ -30,7 +31,8 @@ export default {
       .addStringOption(o => o.setName('case').setDescription('Nouvelle case sur la grande carte, ex : F4').setMaxLength(4))
       .addStringOption(o => o.setName('description').setDescription('Nouvelle description').setMaxLength(1000))
       .addStringOption(o => o.setName('nouveau_nom').setDescription('Nouveau nom').setMaxLength(80))
-      .addBooleanOption(o => o.setName('enlever_photo').setDescription('Supprimer la photo de l\'endroit')))
+      .addBooleanOption(o => o.setName('enlever_photo').setDescription('Supprimer la photo de l\'endroit'))
+      .addStringOption(o => o.setName('emoji').setDescription('Nouvel emoji du lieu, ex : 🚗').setMaxLength(60)))
     .addSubcommand(sc => sc.setName('supprimer').setDescription('Supprime un lieu').addStringOption(nameOption))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche un lieu (visible par toi seul)').addStringOption(nameOption))
     .addSubcommand(sc => sc.setName('panneau').setDescription('Poste le message des positions (avec le menu) dans un salon')
@@ -51,6 +53,11 @@ export default {
     const name = interaction.options.getString('nom')?.trim();
     const attachment = interaction.options.getAttachment('image');
     const description = interaction.options.getString('description');
+    const emojiText = interaction.options.getString('emoji');
+    const emoji = emojiText ? parseEmoji(emojiText) : null;
+    if (emojiText && !emoji) {
+      return interaction.reply({ content: `❌ **${emojiText}** n'est pas un emoji. Mets un seul emoji, ex : 🚗 🚤 📦 🧪 (ou un emoji du serveur).`, ...EPHEMERAL });
+    }
 
     if (sub === 'panneau') {
       const channel = await resolvePostChannel(interaction);
@@ -107,8 +114,8 @@ export default {
       text = `${img ? '🗺️ Nouvelle carte de fond.' : '🗺️ Carte GTA par défaut remise.'}\n⚠️ Les points ne sont plus au bon endroit sur cette carte : regarde \`/position grille\` et replace-les avec \`/position placer\`.`;
     } else if (sub === 'ajouter') {
       if (findPosition(gid, name)) return interaction.editReply(`❌ **${name}** existe déjà : utilise \`/position modifier\`.`);
-      addPosition(gid, name, description, img.buffer, img.ext, spot, photo);
-      text = `📍 **${name}** ajouté${spot ? ` (case **${cellText.toUpperCase().replace(/\s|-/g, '')}**)` : ' — pas encore sur la carte : `/position placer`'}.`;
+      addPosition(gid, name, description, img.buffer, img.ext, spot, photo, emoji);
+      text = `${emoji ?? '📍'} **${name}** ajouté${spot ? ` (case **${cellText.toUpperCase().replace(/\s|-/g, '')}**)` : ' — pas encore sur la carte : `/position placer`'}.`;
     } else {
       const p = findPosition(gid, name);
       if (!p) return interaction.editReply(`❌ Aucun lieu **${name}**.`);
@@ -130,6 +137,7 @@ export default {
           ...(photo ? { photo: photo.buffer, photo_ext: photo.ext } : {}),
           ...(interaction.options.getBoolean('enlever_photo') ? { photo: null, photo_ext: null } : {}),
           ...(spot ? { x: spot.x, y: spot.y } : {}),
+          ...(emoji ? { emoji } : {}),
         });
         text = `✏️ **${newName || p.name}** modifié.`;
       }

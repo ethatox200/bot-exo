@@ -221,8 +221,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return handleAbsenceInteraction(interaction).catch(err => replyError(interaction, 'Absence', err));
   }
 
-  // 🗺️ Menu du message des positions GPS (ouvert à tous)
-  if (interaction.isStringSelectMenu() && interaction.customId.startsWith('pos:pick')) {
+  // 🗺️ Boutons / menu du message des positions GPS (ouverts à tous)
+  if ((interaction.isStringSelectMenu() && interaction.customId.startsWith('pos:pick'))
+    || (interaction.isButton() && interaction.customId.startsWith('pos:show:'))) {
     return handlePositionPick(interaction).catch(err => replyError(interaction, 'Position', err));
   }
 
