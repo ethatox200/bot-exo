@@ -4,6 +4,9 @@ import { getPrices, priceFor } from './prices.js';
 import { getHeists, getHeistPay, HEIST_TYPES } from './heists.js';
 import { cutBetween, getAdjustments, getRestockCuts, getRestockWindows, inRestockWindow } from './corrections.js';
 
+// Objets « drogue » sans « Pure » (ex : Cocaïne, Pochon de weed) : affichés dans /joueur logs pour info
+const DRUG_LIKE = /weed|coca|sporex|venia|bmagic|mexicana|meth|h[ée]ro|crack|ecsta|lsd|opium|kush|pochon/i;
+
 const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
 
 /**
@@ -57,6 +60,7 @@ export function computeStats(guildId, { since, until } = {}) {
     if (!players.has(name)) {
       players.set(name, {
         name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [],
+        log: [], // 📜 chaque log de drogue + comment il a été compté (/joueur logs)
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
         adjSold: 0, adjSalary: 0, adjCash: 0, adjustments: [],  // corrections manuelles (/ajuster)
         ...Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 0])),
@@ -81,9 +85,16 @@ export function computeStats(guildId, { since, until } = {}) {
     return d.purities.get(purity);
   };
 
+  // 📜 Trace : pourquoi chaque log de drogue est compté (ou pas)
+  const trace = (e, status) => getPlayer(e.player).log.push({ ts: e.ts, action: e.action, qty: e.qty, item: e.rawItem ?? e.item, id: e.message_id, status });
+
   const drugEvents = [];
+  const otherLogs = []; // objets qui ressemblent à de la drogue mais ne sont pas « Pure »
   for (const e of events) {
-    if (e.override === 'ignorer') continue;
+    if (e.override === 'ignorer') {
+      if (classify(e.item) === 'drogue') trace(e, '🚫 ignoré (/corriger)');
+      continue;
+    }
     const cat = classify(e.item);
     if (cat === 'argent') {
       const p = getPlayer(e.player);
@@ -91,6 +102,9 @@ export function computeStats(guildId, { since, until } = {}) {
       else p.cashOut += e.qty;
     } else if (cat === 'drogue') {
       drugEvents.push({ ...e, rawItem: e.item, item: drugName(e.item) });
+    } else if (DRUG_LIKE.test(e.item)) {
+      // Ressemble à de la drogue mais sans « Pure » : pas vendable, donc pas compté (visible dans /joueur logs)
+      otherLogs.push({ player: e.player, ts: e.ts, action: e.action, qty: e.qty, item: e.item, id: e.message_id, status: '⚪ pas compté : pas de « Pure » dans le nom (pas une drogue vendable)' });
     }
   }
 
@@ -103,7 +117,11 @@ export function computeStats(guildId, { since, until } = {}) {
     const d = drugEvents.find(e => e.action === 'depot' && !e.override && !neutral.has(e.message_id)
       && e.player === r.player && e.rawItem === r.rawItem && e.qty === r.qty
       && e.ts >= r.ts && e.ts - r.ts <= 30_000);
-    if (d) { neutral.add(r.message_id); neutral.add(d.message_id); }
+    if (d) {
+      neutral.add(r.message_id); neutral.add(d.message_id);
+      trace(r, '↔️ annulé : remis aussitôt (< 30 s)');
+      trace(d, '↔️ annulé : remise du retrait juste avant');
+    }
   }
   if (neutral.size) {
     for (let i = drugEvents.length - 1; i >= 0; i--) if (neutral.has(drugEvents[i].message_id)) drugEvents.splice(i, 1);
@@ -189,7 +207,11 @@ export function computeStats(guildId, { since, until } = {}) {
     const r = drugEvents.find(e => e.action === 'retrait' && !e.override && !neutral2.has(e.message_id)
       && e.player === d.player && e.rawItem === d.rawItem && e.qty === d.qty
       && e.ts >= d.ts && e.ts - d.ts <= 2 * 60_000);
-    if (r) { neutral2.add(d.message_id); neutral2.add(r.message_id); }
+    if (r) {
+      neutral2.add(d.message_id); neutral2.add(r.message_id);
+      trace(d, '↔️ annulé : déposé puis repris (< 2 min)');
+      trace(r, '↔️ annulé : reprise du dépôt juste avant (< 2 min)');
+    }
   }
   if (neutral2.size) {
     for (let i = drugEvents.length - 1; i >= 0; i--) if (neutral2.has(drugEvents[i].message_id)) drugEvents.splice(i, 1);
@@ -211,7 +233,9 @@ export function computeStats(guildId, { since, until } = {}) {
       if (isBulk) {
         d.moved += e.qty;
         p.moves.push(e);
+        trace(e, e.override === 'appro' ? '🚚 non compté : classé réappro (/corriger)' : `🚚 non compté : gros retrait (≥ ${s.restock_threshold})`);
       } else {
+        trace(e, '✅ compté : pris pour vendre');
         d.taken += e.qty;
         d.inHand += e.qty;
         const v = getPurity(d, e.rawItem);
@@ -221,8 +245,10 @@ export function computeStats(guildId, { since, until } = {}) {
     } else if (isBulk) {
       d.restocked += e.qty;
       p.restocks.push({ ...e });
+      trace(e, e.override === 'appro' ? '📦 réappro (/corriger)' : '📦 réappro (grosse arrivée au coffre)');
     } else {
       const back = Math.min(e.qty, d.inHand);
+      const before = { carry: d.carryReturned ?? 0 };
       d.returned += back;
       d.inHand -= back;
       // Les invendus sont déduits de la même pureté en priorité, puis des autres
@@ -257,6 +283,12 @@ export function computeStats(guildId, { since, until } = {}) {
         d.restocked += extra;
         p.restocks.push({ ...e, qty: extra, partial: true });
       }
+      const fromCarry = (d.carryReturned ?? 0) - before.carry;
+      trace(e, [
+        back ? `↩️ rendu : ${back} invendus (déduits des ventes)` : null,
+        fromCarry ? `↩️ ${fromCarry} pris la semaine d'avant (déduits)` : null,
+        extra > 0 ? `📦 ${extra} en trop = réappro (il n'avait pas ça en main)` : null,
+      ].filter(Boolean).join(' · ') || '↩️ rendu');
     }
   }
 
@@ -312,6 +344,9 @@ export function computeStats(guildId, { since, until } = {}) {
     p.suspicious = p.expectedMin > 0 && p.cashIn < p.expectedMin * (s.money_check_percent / 100);
     p.missing = p.suspicious ? p.expectedMin - p.cashIn : 0;
   }
+
+  // Objets non vendables (sans « Pure ») : seulement dans le journal des joueurs déjà présents
+  for (const { player, ...l } of otherLogs) players.get(player)?.log.push(l);
 
   const hidden = new Set((s.hidden_players ?? []).map(n => n.toLowerCase()));
   return {
