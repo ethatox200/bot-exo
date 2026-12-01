@@ -246,6 +246,10 @@ const SEEDS = [
     name: 'Zone de purification de drogue', file: 'zone-purification.png', photo: 'zone-purification-photo.jpg',
     description: 'Zone de **purification de la drogue**.\n⚠️ La zone est amenée à **changer souvent**, selon si la position est trop repérée par la police.',
   },
+  {
+    name: 'Revente objet conteneurs', file: 'revente-conteneurs.png', photo: 'revente-conteneurs-photo.jpg',
+    description: 'Revente des **objets de conteneurs**.\n📍 Le vendeur se trouve **derrière le diner**, dans une **tente blanche**.\n👤 C\'est le vendeur **du fond** (assis derrière la table).',
+  },
 ];
 
 export function seedPositions(guildId) {
