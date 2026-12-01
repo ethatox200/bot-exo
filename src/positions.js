@@ -215,6 +215,7 @@ const SEEDS = [
   { name: 'Plan de conteneur', file: 'plan-conteneur.png', description: 'Position du **plan de conteneur** (port de Los Santos, sud).' },
   { name: 'Vente objet cambriolage', file: 'vente-objet-cambriolage.png', description: 'Revente des **objets de cambriolage** (ponton de Del Perro).' },
   { name: 'Go fast voiture', file: 'go-fast-voiture.png', description: 'Récupération de la **voiture du go fast** (sud de Los Santos).' },
+  { name: 'Go fast bateaux', file: 'go-fast-bateaux.png', description: 'Départ du **go fast en bateau** (Marina Beach, nord de Paleto Bay).' },
 ];
 
 export function seedPositions(guildId) {
