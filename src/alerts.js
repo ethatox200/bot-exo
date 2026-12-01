@@ -10,6 +10,7 @@ import { isAbsent } from './commands/absence.js';
 import { computeHoldings, getWeaponConfig, isFirearm, recentWeaponWithdrawals, weaponKind } from './weapons.js';
 import { logSystem } from './audit.js';
 import { trackRestockLive } from './restockLive.js';
+import { trackRawPrep } from './prep.js';
 
 export const ALERT_DEFAULTS = {
   big_withdrawal: 100,      // retrait de drogue >= X = alerte
@@ -47,6 +48,8 @@ export async function onNewLog(client, guildId, ev) {
   if (!a || ev.ts < a.since) return; // pas d'alertes sur l'historique importé
   const cat = classify(ev.item);
   if (!cat) {
+    // 🧪 Beaucoup de drogue brute = réappro prévue (alerte seulement)
+    await trackRawPrep(client, guildId, ev).catch(err => console.error('Réappro prévue :', err.message));
     await checkWeapons(client, guildId, ev);
     return checkLowStock(client, guildId, a); // matériel de braquage
   }
