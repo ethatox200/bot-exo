@@ -22,8 +22,10 @@ export function getModeState(guildId, now = Date.now()) {
   const live = liveRestocks(guildId).filter(st => now - st.firstTs <= maxMs);
   const windows = getRestockWindows(guildId).filter(w => w.start <= now && w.end >= now && now - w.start <= maxMs);
   const globalWindows = windows.filter(w => !w.player);
-  const restock = live.length > 0 || globalWindows.length > 0;
-  const restockStart = Math.min(...live.map(st => st.firstTs), ...globalWindows.map(w => w.start));
+  // Réappro de GROUPE (ventes interdites pour tous) = seulement /reappro lancer pour tout le monde.
+  // La réappro détectée toute seule (300 en 15 min) ne passe en réappro QUE ceux qui déposent.
+  const restock = globalWindows.length > 0;
+  const restockStart = Math.min(...globalWindows.map(w => w.start));
 
   // Qui est en réappro (déposants de la réappro en cours + /reappro lancer pour un joueur)
   const restockers = new Map(); // nom en minuscules -> { name, qty, drugs:Set }
@@ -150,12 +152,13 @@ export function buildModeEmbed(guildId, now = Date.now(), guild = null) {
   const header = st.restock
     ? [
       `Réappro de groupe depuis ${time(st.restockStart, 't')} (30 min max) : **on ne sort pas vendre** tant qu'elle n'est pas terminée.`,
-      ...st.live.map(l => `└ **${l.drug}** : ${fmt(l.total)} déposés · fin si aucun dépôt avant ${time(Math.min(l.lastTs + l.windowMs, l.firstTs + st.maxMs), 't')}`),
       ...st.globalWindows.map(w => `└ Réappro déclarée #${w.id} jusqu'à ${time(Math.min(w.end, w.start + st.maxMs), 't')}${w.reason ? ` · ${w.reason}` : ''}`),
     ]
-    : ['Tous ceux qui ne sont pas en réappro sont en **mode vente**. Une réappro dure **30 min maximum**.',
+    : ['Ceux qui déposent une réappro passent **tout seuls** en 📦 mode réappro (30 min max), les autres restent en **🛒 mode vente**.',
       ...st.preps.map(p => `🧪 Réappro prévue bientôt : ${fmt(p.total)}x **${p.item}** (non purifiée) passés par le coffre ${time(p.lastTs, 'R')}`)];
 
+  // Réappros détectées en cours (par drogue)
+  header.push(...st.live.map(l => `📦 Réappro **${l.drug}** en cours : ${fmt(l.total)} déposés · fin si aucun dépôt avant ${time(Math.min(l.lastTs + l.windowMs, l.firstTs + st.maxMs), 't')}`));
   let desc = header.join('\n');
   desc += `\n### 📦 Mode réappro (${inRestock.length})\n${inRestock.length ? fit(inRestock, 1500) : '*Personne*'}`;
   desc += `\n### 🛒 Mode vente (${selling.length})\n${selling.length ? fit(selling, 4000 - desc.length - 40) : '*Personne*'}`;
