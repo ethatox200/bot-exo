@@ -111,7 +111,12 @@ function buildGuide(guild, pay) {
   if (icon) embed.setThumbnail(icon);
   const row = new ActionRowBuilder().addComponents(Object.entries(HEIST_TYPES).filter(([, t]) => !t.noButton).map(([k, t]) =>
     new ButtonBuilder().setCustomId(`heist:${k}`).setEmoji(t.emoji).setLabel(t.label).setStyle(ButtonStyle.Primary)));
-  return { embeds: [embed], components: [row] };
+  // 🛒 / 📦 Chacun change SON mode (voir le salon de statut /mode)
+  const modeRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('mode:vente').setEmoji('🛒').setLabel('Mode vente').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId('mode:reappro').setEmoji('📦').setLabel('Mode réappro').setStyle(ButtonStyle.Danger),
+  );
+  return { embeds: [embed], components: [row, modeRow] };
 }
 
 /** Met à jour les montants dans tous les messages explicatifs déjà postés. Retourne le nombre modifié. */

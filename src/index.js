@@ -7,7 +7,7 @@ import { startWeeklyScheduler } from './weekly.js';
 import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js';
 import { handlePositionPick, refreshPanels, seedPositions } from './positions.js';
 import { startRestockLiveTimer } from './restockLive.js';
-import { startModeTimer } from './mode.js';
+import { handleModeButton, startModeTimer } from './mode.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -209,6 +209,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
     const allowed = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && memberHasRole(interaction.member, r));
     if (!allowed) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette action.', ...EPHEMERAL });
     return handleInactiveButton(interaction).catch(err => replyError(interaction, 'Inactif MP', err));
+  }
+
+  // 🛒 / 📦 Boutons « Mode vente / Mode réappro » (ouverts à tous : chacun change son propre mode)
+  if (interaction.isButton() && interaction.customId.startsWith('mode:')) {
+    return handleModeButton(interaction)
+      .then(() => scheduleDashboardUpdate(client, interaction.guildId))
+      .catch(err => replyError(interaction, 'Mode', err));
   }
 
   // Boutons du message des braquages (ouverts à tous)

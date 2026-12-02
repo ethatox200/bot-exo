@@ -3,7 +3,7 @@ import { db, getEvents, getLinks, getSettings, setSetting } from './db.js';
 import { classify, drugName } from './parser.js';
 import { fmt, time } from './utils.js';
 import { playerLabel } from './report.js';
-import { getRestockWindows } from './corrections.js';
+import { addRestockWindow, getRestockWindows } from './corrections.js';
 import { liveRestocks } from './restockLive.js';
 import { pendingPreps } from './prep.js';
 
@@ -167,6 +167,49 @@ export function buildModeEmbed(guildId, now = Date.now(), guild = null) {
     .setDescription(desc)
     .setFooter({ text: `Mis à jour tout seul · « en main » = drogue prise il y a moins de ${st.hours} h et pas rendue` })
     .setTimestamp();
+}
+
+/**
+ * Change le mode d'un membre. « reappro » = réappro déclarée pour lui (30 min max : ses dépôts de drogue
+ * comptent en réappro), « vente » = fin de ses réappros déclarées en cours.
+ */
+export function setPlayerMode(guildId, name, mode, by, minutes = 30) {
+  const now = Date.now();
+  minutes = Math.min(minutes, 30);
+  if (mode === 'reappro') {
+    const id = addRestockWindow(guildId, { start: now - 60_000, end: now + minutes * 60_000, player: name, reason: 'mode réappro', by });
+    return { id, end: now + minutes * 60_000 };
+  }
+  let ended = 0;
+  const windows = getRestockWindows(guildId).map(w => {
+    if (w.player?.toLowerCase() !== name.toLowerCase() || w.start > now || w.end < now) return w;
+    ended++;
+    return { ...w, end: now };
+  });
+  setSetting(guildId, 'restock_windows', windows);
+  return { ended };
+}
+
+/** Boutons 🛒 Mode vente / 📦 Mode réappro (message des braquages) : le membre change SON mode. */
+export async function handleModeButton(interaction) {
+  const gid = interaction.guildId;
+  const mode = interaction.customId.split(':')[1];
+  const row = db.prepare('SELECT player FROM links WHERE guild_id = ? AND user_id = ?').get(gid, interaction.user.id);
+  if (!row) {
+    return interaction.reply({ content: "❌ Ton compte Discord n'est pas lié à ton nom RP. Demande à un gérant de faire `/lier`.", flags: 64 });
+  }
+  const name = row.player;
+  if (mode === 'reappro') {
+    const { end } = setPlayerMode(gid, name, 'reappro', interaction.user.id);
+    await interaction.reply({ content: `📦 **${name}**, tu es en **mode réappro** jusqu'à ${time(end, 't')} (30 min max).
+Tes dépôts de drogue pendant ce temps comptent en **réappro** (pas dans tes ventes). Reclique sur **🛒 Mode vente** quand tu as fini.`, flags: 64 });
+  } else {
+    const { ended } = setPlayerMode(gid, name, 'vente', interaction.user.id);
+    await interaction.reply({ content: ended
+      ? `🛒 **${name}**, tu repasses en **mode vente** : tes dépôts comptent de nouveau normalement.`
+      : `🛒 **${name}**, tu es déjà en **mode vente**.`, flags: 64 });
+  }
+  await updateModeMessage(interaction.client, gid).catch(err => console.error('Statut vente/réappro :', err.message));
 }
 
 /** Changements de mode depuis la dernière fois : qui entre / sort de réappro, et le mode du groupe. */

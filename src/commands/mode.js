@@ -1,7 +1,6 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { getSettings, searchPlayers, setSetting } from '../db.js';
-import { addRestockWindow, getRestockWindows } from '../corrections.js';
-import { buildModeEmbed, updateModeMessage } from '../mode.js';
+import { buildModeEmbed, setPlayerMode, updateModeMessage } from '../mode.js';
 import { EPHEMERAL, resolvePostChannel, time } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
@@ -34,22 +33,14 @@ export default {
 
     if (sub === 'joueur') {
       const name = interaction.options.getString('nom').trim();
-      const now = Date.now();
       if (interaction.options.getString('statut') === 'reappro') {
         const minutes = interaction.options.getInteger('duree') ?? 30;
-        const id = addRestockWindow(gid, { start: now - 60_000, end: now + minutes * 60_000, player: name, reason: 'mode réappro', by: interaction.user.id });
+        const { id, end } = setPlayerMode(gid, name, 'reappro', interaction.user.id, minutes);
         await updateModeMessage(interaction.client, gid).catch(() => {});
-        return interaction.reply({ content: `📦 **${name}** passe en **mode réappro** jusqu'à ${time(now + minutes * 60_000, 't')} (réappro #${id}).
+        return interaction.reply({ content: `📦 **${name}** passe en **mode réappro** jusqu'à ${time(end, 't')} (réappro #${id}).
 Ses dépôts de drogue pendant ce temps comptent en **réappro** (pas dans ses ventes).` });
       }
-      // Mode vente : on termine ses réappros déclarées en cours
-      let ended = 0;
-      const windows = getRestockWindows(gid).map(w => {
-        if (w.player?.toLowerCase() !== name.toLowerCase() || w.start > now || w.end < now) return w;
-        ended++;
-        return { ...w, end: now };
-      });
-      setSetting(gid, 'restock_windows', windows);
+      const { ended } = setPlayerMode(gid, name, 'vente', interaction.user.id);
       await updateModeMessage(interaction.client, gid).catch(() => {});
       return interaction.reply({ content: ended
         ? `🛒 **${name}** repasse en **mode vente** : ses prochains dépôts comptent de nouveau normalement.`
