@@ -52,6 +52,7 @@ const SECTIONS = [
       '`/payer membre|tous|statut|annuler` — suivi des salaires versés',
       '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
       '`/reappro lancer|periode|terminer` — déclarer / arrêter une réappro (les dépôts ne comptent pas dans les ventes)',
+      '`/mode salon|voir|duree` — statut 🟢 mode vente / 🔴 mode réappro (ventes interdites) + qui vend / qui réappro',
       "`/ajuster ventes|salaire|argent|braquage` — modifier les stats d'un joueur (ventes, salaire, argent sale, ATM / supérette / cambriolage / go fast)",
       "`/classement retirer|remettre|fusionner|separer|liste` — retirer quelqu'un du classement, fusionner 2 noms de la même personne",
       '`/corriger` — reclasser un log · `/scan` — importer l\'historique · `/nouvelle-periode` — clôture manuelle',

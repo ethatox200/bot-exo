@@ -6,6 +6,7 @@ import { nextBoundary } from './weekly.js';
 import { buildStockEmbed } from './stock.js';
 import { goalLines } from './goals.js';
 import { heistCounts } from './heists.js';
+import { updateModeMessage } from './mode.js';
 
 const MAX_DESC = 3000; // le message contient aussi le cadre du stock (limite Discord : 6000 au total)
 
@@ -113,5 +114,6 @@ async function editTracked(client, guildId, key, embeds) {
 async function updateDashboard(client, guildId) {
   // L'un qui plante ne doit pas bloquer l'autre
   await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]).catch(err => console.error('Stock auto :', err.message));
+  await updateModeMessage(client, guildId).catch(err => console.error('Statut vente/réappro :', err.message));
   await editTracked(client, guildId, 'dashboard', dashboardEmbeds(guildId));
 }

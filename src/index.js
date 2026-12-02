@@ -7,6 +7,7 @@ import { startWeeklyScheduler } from './weekly.js';
 import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js';
 import { handlePositionPick, refreshPanels, seedPositions } from './positions.js';
 import { startRestockLiveTimer } from './restockLive.js';
+import { startModeTimer } from './mode.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -52,6 +53,7 @@ client.once(Events.ClientReady, async (c) => {
   startWeeklyScheduler(client);
   startAlertScheduler(client);
   startRestockLiveTimer(client); // réappros en direct : « plus que 2 min » / « terminée »
+  startModeTimer(client);        // salon statut : 🟢 mode vente / 🔴 mode réappro
   startBackups();
   startLogWatchdog(client);   // relit les derniers logs toutes les 2 min
   startEventScheduler(client);

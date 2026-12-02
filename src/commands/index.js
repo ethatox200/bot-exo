@@ -35,7 +35,8 @@ import statut from './statut.js';
 import mesStats from './messtats.js';
 import reappro from './reappro.js';
 import ajuster from './ajuster.js';
+import mode from './mode.js';
 
 export const commands = new Map(
-  [config, scan, bilan, joueur, corriger, periode, tableau, stock, historique, alertes, prix, ticket, candidature, payer, lier, sondage, journal, vocal, mod, automod, absence, membre, objectif, event, bienvenue, aide, armes, antiraid, braquages, atm, superette, cambriolage, gofast, sanction, sauvegarde, statut, mesStats, reappro, ajuster, classement, position].map(c => [c.data.name, c]),
+  [config, scan, bilan, joueur, corriger, periode, tableau, stock, historique, alertes, prix, ticket, candidature, payer, lier, sondage, journal, vocal, mod, automod, absence, membre, objectif, event, bienvenue, aide, armes, antiraid, braquages, atm, superette, cambriolage, gofast, sanction, sauvegarde, statut, mesStats, reappro, ajuster, classement, position, mode].map(c => [c.data.name, c]),
 );

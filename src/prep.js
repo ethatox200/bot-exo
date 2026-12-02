@@ -33,6 +33,11 @@ function rawBaseOf(item, bases) {
 const alerted = new Set(); // `${guildId}|${id du 1er mouvement de la série}` déjà signalées
 const lastAlert = new Map(); // `${guildId}|${drogue}` -> heure de la dernière alerte
 const COOLDOWN_MS = 3 * 3_600_000; // 1 alerte par drogue toutes les 3 h (brute déposée puis reprise = même réappro)
+const prepSeen = new Map(); // `${guildId}|${drogue}` -> { item, total, lastTs } (pour le salon de statut)
+
+/** Brutes passées en grande quantité dans la dernière heure (= réappro prévue bientôt). */
+export const pendingPreps = (guildId, now = Date.now()) =>
+  [...prepSeen.values()].filter(p => p.guildId === guildId && now - p.lastTs < 3_600_000);
 
 /** Appelé à chaque log lu en direct. */
 export async function trackRawPrep(client, guildId, ev) {
@@ -53,6 +58,7 @@ export async function trackRawPrep(client, guildId, ev) {
   }
   const total = series.reduce((t, e) => t + e.qty, 0);
   const key = `${guildId}|${series[0]?.message_id}`;
+  if (total >= threshold) prepSeen.set(`${guildId}|${base}`, { guildId, item: series.at(-1).item, total, lastTs: ev.ts });
   if (total < threshold || alerted.has(key)) return;
   alerted.add(key);
   const drugKey = `${guildId}|${base}`;

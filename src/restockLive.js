@@ -100,6 +100,9 @@ export async function finishLive(guildId, drug = null) {
   return ended;
 }
 
+/** Réappros en direct en cours (pour le salon de statut). */
+export const liveRestocks = (guildId) => [...active.values()].filter(st => st.guildId === guildId);
+
 /** Drogues avec une réappro en cours (pour l'autocomplétion). */
 export const activeDrugs = (guildId) => [...active.values()].filter(st => st.guildId === guildId).map(st => st.drug);
 
