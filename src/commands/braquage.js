@@ -78,7 +78,7 @@ function buildGuide(guild, pay) {
   const embed = new EmbedBuilder()
     .setColor(0xf39c12)
     .setAuthor({ name: guild.name, iconURL: icon ?? undefined })
-    .setTitle('🏧🏪🚗 ━━ DÉCLARER UN BRAQUAGE ━━')
+    .setTitle('🏧🏪🏠🚗 ━━ DÉCLARER UN BRAQUAGE ━━')
     .setDescription('> *Chaque braquage fait pour la famille est payé. Déclare-le ici dès que c\'est fait.*')
     .addFields(
       {
