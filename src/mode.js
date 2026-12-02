@@ -1,5 +1,5 @@
 import { EmbedBuilder } from 'discord.js';
-import { getEvents, getLinks, getSettings, setSetting } from './db.js';
+import { db, getEvents, getLinks, getSettings, setSetting } from './db.js';
 import { classify, drugName } from './parser.js';
 import { fmt, time } from './utils.js';
 import { playerLabel } from './report.js';
@@ -13,8 +13,6 @@ import { pendingPreps } from './prep.js';
  *  - 🟢 en MODE VENTE, avec qui est en vente (drogue en main) et qui est en réappro.
  * Affichage seulement : ne change aucun calcul de ventes / salaires.
  */
-
-const MAX_LINES = 25;
 
 /** État actuel du groupe. */
 export function getModeState(guildId, now = Date.now()) {
@@ -83,63 +81,95 @@ export function getModeState(guildId, now = Date.now()) {
   return { restock, restockStart, live, globalWindows, restockers: [...restockers.values()].sort((a, b) => b.qty - a.qty), sellers, hours, preps: pendingPreps(guildId, now) };
 }
 
-const cap = (lines, more) => (lines.length > MAX_LINES ? [...lines.slice(0, MAX_LINES), more(lines.length - MAX_LINES)] : lines);
+/**
+ * Tout le monde : les noms RP vus dans les logs (14 derniers jours) + les membres Discord
+ * qui ont le rôle Membre (liés à leur nom RP via /lier, sinon affichés en @mention).
+ */
+function roster(guildId, now, guild) {
+  const s = getSettings(guildId);
+  const hidden = new Set((s.hidden_players ?? []).map(n => n.toLowerCase()));
+  const names = new Map(); // nom en minuscules -> nom
+  for (const e of getEvents(guildId, now - 14 * 86_400_000, now + 1)) {
+    if (classify(e.item)) names.set(e.player.toLowerCase(), e.player);
+  }
+  const unlinked = [];
+  if (guild) {
+    const byId = new Map(db.prepare('SELECT player, user_id FROM links WHERE guild_id = ?').all(guildId).map(r => [r.user_id, r.player]));
+    const roles = s.recruit_roles?.give ?? [];
+    for (const m of guild.members.cache.values()) {
+      if (m.user.bot || !roles.some(r => m.roles.cache.has(r))) continue;
+      const name = byId.get(m.id);
+      if (name) { if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name); } else unlinked.push(m.id);
+    }
+  }
+  for (const k of hidden) names.delete(k);
+  return { names: [...names.values()].sort((a, b) => a.localeCompare(b, 'fr')), unlinked };
+}
 
-export function buildModeEmbed(guildId, now = Date.now()) {
+/** Coupe une liste de lignes pour tenir dans la place restante. */
+function fit(lines, room) {
+  let out = '';
+  for (let i = 0; i < lines.length; i++) {
+    const add = (out ? '\n' : '') + lines[i];
+    if (out.length + add.length > room - 40) return `${out}\n*… et ${lines.length - i} autre(s)*`;
+    out += add;
+  }
+  return out;
+}
+
+export function buildModeEmbed(guildId, now = Date.now(), guild = null) {
   const st = getModeState(guildId, now);
   const links = getLinks(guildId);
-  const sellerLine = (p) => `🛒 ${playerLabel(p.name, links)} — ${p.drugs.map(d => `${fmt(d.qty)}x ${d.drug}`).join(', ')} · pris ${time(p.lastTake, 'R')}`;
-  const restockerLine = (r) => `📦 ${playerLabel(r.name, links)}${r.qty ? ` — ${fmt(r.qty)} déposés` : ' — réappro déclarée'}${r.drugs.size ? ` (${[...r.drugs].join(', ')})` : ''}`;
-  const embed = new EmbedBuilder().setTimestamp().setFooter({ text: 'Mis à jour automatiquement · affichage seulement' });
+  const { names, unlinked } = roster(guildId, now, guild);
+  const key = (n) => n.toLowerCase();
+  const restockers = new Map(st.restockers.map(r => [key(r.name), r]));
+  const sellers = new Map(st.sellers.map(p => [key(p.name), p]));
+  for (const r of st.restockers) if (!names.some(n => key(n) === key(r.name))) names.push(r.name);
+  for (const p of st.sellers) if (!names.some(n => key(n) === key(p.name))) names.push(p.name);
 
-  if (st.restock) {
-    const what = [
-      ...st.live.map(l => `📦 **${l.drug}** : ${fmt(l.total)} déposés · se termine si aucun dépôt avant ${time(l.lastTs + l.windowMs, 't')}`),
-      ...st.globalWindows.map(w => `📦 **Réappro déclarée** #${w.id} jusqu'à ${time(w.end, 't')}${w.reason ? ` · ${w.reason}` : ''}`),
-    ];
-    // Ont pris de la drogue pendant la réappro (alors que c'est interdit)
-    const offenders = st.sellers.filter(p => p.lastTake >= st.restockStart && !st.restockers.some(r => r.name.toLowerCase() === p.name.toLowerCase()));
-    embed.setColor(0xe74c3c)
-      .setTitle('🔴 MODE RÉAPPRO — VENTES INTERDITES')
-      .setDescription([
-        `Réappro en cours depuis ${time(st.restockStart, 't')}. **On ne sort pas vendre** tant qu'elle n'est pas terminée.`,
-        '',
-        ...what,
-      ].join('\n'))
-      .addFields({
-        name: `📦 En réappro (${st.restockers.length})`,
-        value: cap(st.restockers.map(restockerLine), n => `*… et ${n} autre(s)*`).join('\n').slice(0, 1024) || '*Personne pour l\'instant*',
-      });
-    if (offenders.length) {
-      embed.addFields({
-        name: `⚠️ Ont pris de la drogue pendant la réappro (${offenders.length})`,
-        value: cap(offenders.map(sellerLine), n => `*… et ${n} autre(s)*`).join('\n').slice(0, 1024),
-      });
+  const inRestock = [], selling = [], idle = [];
+  for (const n of names) {
+    const r = restockers.get(key(n));
+    const p = sellers.get(key(n));
+    if (r) {
+      restockers.delete(key(n));
+      inRestock.push(`📦 ${playerLabel(n, links)} — **réappro**${r.qty ? ` · ${fmt(r.qty)} déposés` : ''}${r.drugs.size ? ` (${[...r.drugs].join(', ')})` : ''}`);
+    } else if (p) {
+      const warn = st.restock && p.lastTake >= st.restockStart ? ' · ⚠️ **pris pendant la réappro**' : '';
+      selling.push(`🛒 ${playerLabel(n, links)} — **vente** · ${p.drugs.map(d => `${fmt(d.qty)}x ${d.drug}`).join(', ')} · pris ${time(p.lastTake, 'R')}${warn}`);
+    } else {
+      idle.push(`**${n}**`);
     }
-    return embed;
   }
+  idle.push(...unlinked.map(id => `<@${id}>`));
 
-  embed.setColor(0x2ecc71)
-    .setTitle('🟢 MODE VENTE — ventes autorisées')
-    .setDescription('Aucune réappro en cours : **on peut sortir vendre**.')
-    .addFields(
-      {
-        name: `🛒 En vente (${st.sellers.length})`,
-        value: cap(st.sellers.map(sellerLine), n => `*… et ${n} autre(s)*`).join('\n').slice(0, 1024) || '*Personne n\'a de drogue en main*',
-      },
-      {
-        name: `📦 En réappro (${st.restockers.length})`,
-        value: cap(st.restockers.map(restockerLine), n => `*… et ${n} autre(s)*`).join('\n').slice(0, 1024) || '*Personne*',
-      },
-    );
-  if (st.preps.length) {
-    embed.addFields({
-      name: '🧪 Réappro prévue bientôt',
-      value: st.preps.map(p => `${fmt(p.total)}x **${p.item}** (non purifiée) passés par le coffre ${time(p.lastTs, 'R')}`).join('\n').slice(0, 1024),
-    });
+  const header = st.restock
+    ? [
+      `Réappro en cours depuis ${time(st.restockStart, 't')} : **on ne sort pas vendre** tant qu'elle n'est pas terminée.`,
+      ...st.live.map(l => `└ **${l.drug}** : ${fmt(l.total)} déposés · fin si aucun dépôt avant ${time(l.lastTs + l.windowMs, 't')}`),
+      ...st.globalWindows.map(w => `└ Réappro déclarée #${w.id} jusqu'à ${time(w.end, 't')}${w.reason ? ` · ${w.reason}` : ''}`),
+    ]
+    : ['Aucune réappro générale : **on peut sortir vendre**.',
+      ...st.preps.map(p => `🧪 Réappro prévue bientôt : ${fmt(p.total)}x **${p.item}** (non purifiée) passés par le coffre ${time(p.lastTs, 'R')}`)];
+
+  const sections = [
+    [`### 📦 En réappro (${inRestock.length})`, inRestock],
+    [`### 🛒 En vente (${selling.length})`, selling],
+  ];
+  let desc = header.join('\n');
+  for (const [title, lines] of sections) {
+    desc += `\n${title}\n${lines.length ? fit(lines, 1600) : '*Personne*'}`;
   }
-  embed.addFields({ name: '​', value: `-# 🛒 En vente = drogue prise dans les ${st.hours} dernières heures et pas encore rendue.` });
-  return embed;
+  const idleTitle = st.restock ? '⛔ En attente — ventes interdites' : '⏸️ Rien en main';
+  desc += `\n### ${idleTitle} (${idle.length})\n${idle.length ? idle.join(' · ') : '*Personne*'}`;
+  if (desc.length > 4000) desc = `${desc.slice(0, 3990)}…`;
+
+  return new EmbedBuilder()
+    .setColor(st.restock ? 0xe74c3c : 0x2ecc71)
+    .setTitle(st.restock ? '🔴 MODE RÉAPPRO — VENTES INTERDITES' : '🟢 MODE VENTE — ventes autorisées')
+    .setDescription(desc)
+    .setFooter({ text: `Mis à jour tout seul · 🛒 vente = drogue prise il y a moins de ${st.hours} h et pas rendue` })
+    .setTimestamp();
 }
 
 /** Met à jour le message de statut (seulement s'il a changé). */
@@ -147,7 +177,7 @@ const lastSent = new Map();
 export async function updateModeMessage(client, guildId) {
   const ref = getSettings(guildId).mode_message;
   if (!ref) return;
-  const embed = buildModeEmbed(guildId);
+  const embed = buildModeEmbed(guildId, Date.now(), client.guilds.cache.get(guildId));
   const { timestamp, ...rest } = embed.toJSON();
   const sig = JSON.stringify(rest);
   if (lastSent.get(guildId) === sig) return;
@@ -163,6 +193,8 @@ export async function updateModeMessage(client, guildId) {
 
 /** Toutes les 30 s : fin de réappro, ventes trop anciennes… */
 export function startModeTimer(client) {
+  // Liste des membres en mémoire (pour afficher tout le monde, même ceux sans log)
+  for (const guild of client.guilds.cache.values()) guild.members.fetch().catch(err => console.error('Membres :', err.message));
   setInterval(() => {
     for (const guildId of client.guilds.cache.keys()) {
       updateModeMessage(client, guildId).catch(err => console.error('Statut vente/réappro :', err.message));
