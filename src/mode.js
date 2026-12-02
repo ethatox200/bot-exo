@@ -17,32 +17,36 @@ import { pendingPreps } from './prep.js';
 /** État actuel du groupe. */
 export function getModeState(guildId, now = Date.now()) {
   const s = getSettings(guildId);
-  const live = liveRestocks(guildId);
-  const windows = getRestockWindows(guildId).filter(w => w.start <= now && w.end >= now);
+  // Mode réappro : 30 min maximum, ensuite tout le monde repasse en mode vente (affichage)
+  const maxMs = (s.mode_restock_max_min ?? 30) * 60_000;
+  const live = liveRestocks(guildId).filter(st => now - st.firstTs <= maxMs);
+  const windows = getRestockWindows(guildId).filter(w => w.start <= now && w.end >= now && now - w.start <= maxMs);
   const globalWindows = windows.filter(w => !w.player);
   const restock = live.length > 0 || globalWindows.length > 0;
   const restockStart = Math.min(...live.map(st => st.firstTs), ...globalWindows.map(w => w.start));
 
   // Qui est en réappro (déposants de la réappro en cours + /reappro lancer pour un joueur)
   const restockers = new Map(); // nom en minuscules -> { name, qty, drugs:Set }
-  const addRestocker = (name, qty, drug) => {
+  const addRestocker = (name, qty, drug, since) => {
     const k = name.toLowerCase();
     const r = restockers.get(k) ?? { name, qty: 0, drugs: new Set() };
     r.qty += qty;
     if (drug) r.drugs.add(drug);
+    r.since = Math.min(r.since ?? Infinity, since);
     restockers.set(k, r);
   };
-  for (const st of live) for (const [p, q] of st.byPlayer) addRestocker(p, q, st.drug);
+  for (const st of live) for (const [p, q] of st.byPlayer) addRestocker(p, q, st.drug, st.firstTs);
   // Réappros déclarées (/reappro lancer) : ceux qui déposent de la drogue pendant la plage
   const liveNames = new Set(live.flatMap(st => [...st.byPlayer.keys()].map(p => `${p.toLowerCase()}|${st.drug}`)));
   if (windows.length) {
     for (const e of getEvents(guildId, Math.min(...windows.map(w => w.start)), now + 1)) {
       if (e.action !== 'depot' || e.override === 'ignorer' || classify(e.item) !== 'drogue') continue;
       if (liveNames.has(`${e.player.toLowerCase()}|${drugName(e.item)}`)) continue; // déjà compté via la réappro en direct
-      if (windows.some(w => e.ts >= w.start && (!w.player || w.player.toLowerCase() === e.player.toLowerCase()))) addRestocker(e.player, e.qty, drugName(e.item));
+      const w = windows.find(x => e.ts >= x.start && (!x.player || x.player.toLowerCase() === e.player.toLowerCase()));
+      if (w) addRestocker(e.player, e.qty, drugName(e.item), w.start);
     }
   }
-  for (const w of windows.filter(x => x.player)) addRestocker(w.player, 0, null);
+  for (const w of windows.filter(x => x.player)) addRestocker(w.player, 0, null, w.start);
 
   // Qui est en vente : drogue prise dans les X dernières heures et pas encore rendue
   const hours = s.mode_sale_hours ?? 3;
@@ -78,7 +82,7 @@ export function getModeState(guildId, now = Date.now()) {
   }
   sellers.sort((a, b) => b.lastTake - a.lastTake);
 
-  return { restock, restockStart, live, globalWindows, restockers: [...restockers.values()].sort((a, b) => b.qty - a.qty), sellers, hours, preps: pendingPreps(guildId, now) };
+  return { restock, restockStart, live, globalWindows, restockers: [...restockers.values()].sort((a, b) => b.qty - a.qty), sellers, hours, maxMs, preps: pendingPreps(guildId, now) };
 }
 
 /**
@@ -127,48 +131,41 @@ export function buildModeEmbed(guildId, now = Date.now(), guild = null) {
   for (const r of st.restockers) if (!names.some(n => key(n) === key(r.name))) names.push(r.name);
   for (const p of st.sellers) if (!names.some(n => key(n) === key(p.name))) names.push(p.name);
 
-  const inRestock = [], selling = [], idle = [];
+  const inRestock = [], selling = [];
   for (const n of names) {
     const r = restockers.get(key(n));
     const p = sellers.get(key(n));
     if (r) {
       restockers.delete(key(n));
-      inRestock.push(`📦 ${playerLabel(n, links)} — **réappro**${r.qty ? ` · ${fmt(r.qty)} déposés` : ''}${r.drugs.size ? ` (${[...r.drugs].join(', ')})` : ''}`);
+      inRestock.push(`📦 ${playerLabel(n, links)}${r.qty ? ` · ${fmt(r.qty)} déposés` : ''}${r.drugs.size ? ` (${[...r.drugs].join(', ')})` : ''}${r.since ? ` · fin max ${time(r.since + st.maxMs, 't')}` : ''}`);
     } else if (p) {
       const warn = st.restock && p.lastTake >= st.restockStart ? ' · ⚠️ **pris pendant la réappro**' : '';
-      selling.push(`🛒 ${playerLabel(n, links)} — **vente** · ${p.drugs.map(d => `${fmt(d.qty)}x ${d.drug}`).join(', ')} · pris ${time(p.lastTake, 'R')}${warn}`);
+      selling.push(`🛒 ${playerLabel(n, links)} · ${p.drugs.map(d => `${fmt(d.qty)}x ${d.drug}`).join(', ')} en main · pris ${time(p.lastTake, 'R')}${warn}`);
     } else {
-      idle.push(`**${n}**`);
+      selling.push(`🛒 **${n}**`);
     }
   }
-  idle.push(...unlinked.map(id => `<@${id}>`));
+  selling.push(...unlinked.map(id => `🛒 <@${id}>`));
 
   const header = st.restock
     ? [
-      `Réappro en cours depuis ${time(st.restockStart, 't')} : **on ne sort pas vendre** tant qu'elle n'est pas terminée.`,
-      ...st.live.map(l => `└ **${l.drug}** : ${fmt(l.total)} déposés · fin si aucun dépôt avant ${time(l.lastTs + l.windowMs, 't')}`),
-      ...st.globalWindows.map(w => `└ Réappro déclarée #${w.id} jusqu'à ${time(w.end, 't')}${w.reason ? ` · ${w.reason}` : ''}`),
+      `Réappro de groupe depuis ${time(st.restockStart, 't')} (30 min max) : **on ne sort pas vendre** tant qu'elle n'est pas terminée.`,
+      ...st.live.map(l => `└ **${l.drug}** : ${fmt(l.total)} déposés · fin si aucun dépôt avant ${time(Math.min(l.lastTs + l.windowMs, l.firstTs + st.maxMs), 't')}`),
+      ...st.globalWindows.map(w => `└ Réappro déclarée #${w.id} jusqu'à ${time(Math.min(w.end, w.start + st.maxMs), 't')}${w.reason ? ` · ${w.reason}` : ''}`),
     ]
-    : ['Aucune réappro générale : **on peut sortir vendre**.',
+    : ['Tous ceux qui ne sont pas en réappro sont en **mode vente**. Une réappro dure **30 min maximum**.',
       ...st.preps.map(p => `🧪 Réappro prévue bientôt : ${fmt(p.total)}x **${p.item}** (non purifiée) passés par le coffre ${time(p.lastTs, 'R')}`)];
 
-  const sections = [
-    [`### 📦 En réappro (${inRestock.length})`, inRestock],
-    [`### 🛒 En vente (${selling.length})`, selling],
-  ];
   let desc = header.join('\n');
-  for (const [title, lines] of sections) {
-    desc += `\n${title}\n${lines.length ? fit(lines, 1600) : '*Personne*'}`;
-  }
-  const idleTitle = st.restock ? '⛔ En attente — ventes interdites' : '⏸️ Rien en main';
-  desc += `\n### ${idleTitle} (${idle.length})\n${idle.length ? idle.join(' · ') : '*Personne*'}`;
+  desc += `\n### 📦 Mode réappro (${inRestock.length})\n${inRestock.length ? fit(inRestock, 1500) : '*Personne*'}`;
+  desc += `\n### 🛒 Mode vente (${selling.length})\n${selling.length ? fit(selling, 4000 - desc.length - 40) : '*Personne*'}`;
   if (desc.length > 4000) desc = `${desc.slice(0, 3990)}…`;
 
   return new EmbedBuilder()
     .setColor(st.restock ? 0xe74c3c : 0x2ecc71)
-    .setTitle(st.restock ? '🔴 MODE RÉAPPRO — VENTES INTERDITES' : '🟢 MODE VENTE — ventes autorisées')
+    .setTitle(st.restock ? '🔴 RÉAPPRO EN COURS — VENTES INTERDITES' : '🟢 MODE VENTE')
     .setDescription(desc)
-    .setFooter({ text: `Mis à jour tout seul · 🛒 vente = drogue prise il y a moins de ${st.hours} h et pas rendue` })
+    .setFooter({ text: `Mis à jour tout seul · « en main » = drogue prise il y a moins de ${st.hours} h et pas rendue` })
     .setTimestamp();
 }
 

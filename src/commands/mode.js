@@ -17,7 +17,7 @@ export default {
       .addStringOption(o => o.setName('statut').setDescription('Nouveau mode').setRequired(true).addChoices(
         { name: '📦 Réappro (ses dépôts de drogue ne comptent pas dans les ventes)', value: 'reappro' },
         { name: '🛒 Vente (fin de sa réappro)', value: 'vente' }))
-      .addIntegerOption(o => o.setName('duree').setDescription('Durée de la réappro en minutes (défaut 30)').setMinValue(5).setMaxValue(240)))
+      .addIntegerOption(o => o.setName('duree').setDescription('Durée de la réappro en minutes (30 max)').setMinValue(5).setMaxValue(30)))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche le statut actuel (visible par toi seul)'))
     .addSubcommand(sc => sc.setName('duree').setDescription('Combien de temps quelqu\'un reste « en vente » après avoir pris de la drogue')
       .addIntegerOption(o => o.setName('heures').setDescription('Heures (défaut 3)').setRequired(true).setMinValue(1).setMaxValue(24))),
