@@ -169,16 +169,65 @@ export function buildModeEmbed(guildId, now = Date.now(), guild = null) {
     .setTimestamp();
 }
 
-/** Met à jour le message de statut (seulement s'il a changé). */
+/** Changements de mode depuis la dernière fois : qui entre / sort de réappro, et le mode du groupe. */
+const lastModes = new Map(); // guildId -> { restock, names: Map(minuscules -> nom) }
+function modeChanges(guildId) {
+  const st = getModeState(guildId);
+  const names = new Map(st.restockers.map(r => [r.name.toLowerCase(), r.name]));
+  const prev = lastModes.get(guildId);
+  lastModes.set(guildId, { restock: st.restock, names });
+  if (!prev) return null; // premier passage (redémarrage) : pas de ping
+  return {
+    group: prev.restock !== st.restock ? st.restock : null, // true = réappro commence, false = fin
+    entered: [...names].filter(([k]) => !prev.names.has(k)).map(([, n]) => n),
+    left: [...prev.names].filter(([k]) => !names.has(k)).map(([, n]) => n),
+  };
+}
+
+/** 🔔 Ping du rôle quand le mode du groupe change + ping perso de ceux qui changent de mode. */
+async function pingChanges(guildId, channel, ch) {
+  if (!ch || (ch.group === null && !ch.entered.length && !ch.left.length)) return;
+  const s = getSettings(guildId);
+  const role = s.mode_ping_role;
+  const links = getLinks(guildId);
+  const users = new Set();
+  const who = (n) => {
+    const id = links.get(n.toLowerCase());
+    if (id) users.add(id);
+    return id ? `<@${id}> (**${n}**)` : `**${n}**`;
+  };
+  const lines = [];
+  if (ch.group === true) lines.push(`${role ? `<@&${role}> ` : ''}🔴 **RÉAPPRO EN COURS — VENTES INTERDITES** (30 min max)`);
+  if (ch.group === false) lines.push(`${role ? `<@&${role}> ` : ''}🟢 **Fin de la réappro : tout le monde repasse en MODE VENTE**`);
+  if (ch.entered.length) lines.push(`📦 Passe(nt) en **mode réappro** : ${ch.entered.map(who).join(', ')}`);
+  if (ch.left.length) lines.push(`🛒 Repasse(nt) en **mode vente** : ${ch.left.map(who).join(', ')}`);
+  const msg = await channel.send({
+    content: lines.join('\n').slice(0, 2000),
+    allowedMentions: { roles: role && ch.group !== null ? [role] : [], users: [...users] },
+  }).catch(err => { console.error('Ping mode :', err.message); return null; });
+  // Le ping a notifié : on l'efface au bout de 30 min pour garder le salon propre
+  if (msg) setTimeout(() => msg.delete().catch(() => {}), 30 * 60_000).unref?.();
+}
+
+/** Met à jour le message de statut (seulement s'il a changé). Un seul à la fois par serveur. */
 const lastSent = new Map();
-export async function updateModeMessage(client, guildId) {
+const running = new Map();
+export function updateModeMessage(client, guildId) {
+  const next = (running.get(guildId) ?? Promise.resolve()).then(() => doUpdate(client, guildId));
+  running.set(guildId, next.catch(() => {}));
+  return next;
+}
+
+async function doUpdate(client, guildId) {
   const ref = getSettings(guildId).mode_message;
   if (!ref) return;
+  const changes = modeChanges(guildId);
   const embed = buildModeEmbed(guildId, Date.now(), client.guilds.cache.get(guildId));
   const { timestamp, ...rest } = embed.toJSON();
   const sig = JSON.stringify(rest);
-  if (lastSent.get(guildId) === sig) return;
   const channel = await client.channels.fetch(ref.channelId).catch(() => null);
+  if (channel) await pingChanges(guildId, channel, changes);
+  if (lastSent.get(guildId) === sig) return;
   const message = await channel?.messages.fetch(ref.messageId).catch(() => null);
   if (!message) {
     if (channel) setSetting(guildId, 'mode_message', null); // message supprimé (pas une simple coupure réseau)

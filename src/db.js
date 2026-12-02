@@ -110,6 +110,7 @@ const DEFAULTS = {
   stock_message: null,      // { channelId, messageId } du message de stock auto (si salon dédié)
   stock_baseline: {},       // { "Weed Pure À 99": { qty, ts } } : stock réel donné via /stock corriger
   sanction_channel: '1576434232727830729',
+  mode_ping_role: '1576608921550856363', // ♠️ Membre : pingé quand le groupe passe en réappro / en vente (/mode)
   sanction_roles: ['1576663305207152790', '1576663367156891811', '1576663693738119248'], // Sanction 1 / 2 / 3
 };
 
