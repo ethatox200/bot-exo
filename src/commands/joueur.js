@@ -14,6 +14,7 @@ export default {
       { name: '📜 Tous ses logs (drogue, argent sale, armes, objets…)', value: 'tout' },
       { name: "🌿 Seulement la drogue (avec comment c'est compté)", value: 'drogue' },
       { name: "💰 Seulement l'argent sale", value: 'argent' }))
+    .addBooleanOption(o => o.setName('details').setDescription('Lister chaque dépôt classé en réappro / déposé sans l’avoir pris / gros retrait (défaut : non)'))
     .addIntegerOption(o => o.setName('jours').setDescription('Remonter X jours en arrière (défaut : la semaine en cours)').setMinValue(1).setMaxValue(60)),
 
   async autocomplete(interaction) {
@@ -42,24 +43,25 @@ export default {
         d.moved ? `🚚 Gros retraits (non comptés) : ${fmt(d.moved)}` : null,
       ].filter(Boolean).join('\n'));
     }
-    if (p.restocks.length) {
+    const details = interaction.options.getBoolean('details') ?? false;
+    if (details && p.restocks.length) {
       blocks.push('**📦 Dépôts classés en réappro**\n' + p.restocks.map(r =>
-        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.item} · \`${r.message_id}\``).join('\n'));
+        `${time(r.ts, 'f')} — ${fmt(r.qty)}x ${r.item} · \`${r.message_id}\``).join('\n'));
     }
-    if (p.extras.length) {
+    if (details && p.extras.length) {
       blocks.push('**📥 Déposé sans l\'avoir pris** *(ni vente, ni invendu)*\n' + p.extras.map(r =>
-        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.rawItem ?? r.item} · \`${r.message_id}\``).join('\n'));
+        `${time(r.ts, 'f')} — ${fmt(r.qty)}x ${r.rawItem ?? r.item} · \`${r.message_id}\``).join('\n'));
     }
-    if (p.moves.length) {
+    if (details && p.moves.length) {
       blocks.push('**🚚 Gros retraits**\n' + p.moves.map(r =>
-        `${time(r.ts, 'g')} — ${fmt(r.qty)}x ${r.item} · \`${r.message_id}\``).join('\n'));
+        `${time(r.ts, 'f')} — ${fmt(r.qty)}x ${r.item} · \`${r.message_id}\``).join('\n'));
     }
     // 📜 Ses logs du coffre, jour par jour, avec l'heure
     const mode = interaction.options.getString('logs');
     if (mode) blocks.push(...logBlocks(interaction.guildId, p, mode, since));
 
     return sendPages(interaction, buildEmbeds(`👤 ${p.name}${days ? ` — ${days} derniers jours` : ''}`, blocks, {
-      footer: 'Erreur de classement ? /corriger <id du message>',
+      footer: details ? 'Erreur de classement ? /corriger <id du message>' : 'Liste de chaque dépôt réappro : details:True · Tous ses logs : logs:…',
     }));
   },
 };

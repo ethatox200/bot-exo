@@ -98,7 +98,7 @@ export default {
           `🔫 **${playerLabel(list[0].player, links)}**`,
           holding ? `Sur lui : ${holding.items.map(i => `**${i.qty}x** ${i.item}`).join(', ')}` : 'Sur lui : *rien*',
           '',
-          ...list.map(e => `${e.action === 'retrait' ? '🔴 sorti' : '🟢 rendu'} **${fmt(e.qty)}x** ${e.item} — ${time(e.ts, 'g')}`),
+          ...list.map(e => `${e.action === 'retrait' ? '🔴 sorti' : '🟢 rendu'} **${fmt(e.qty)}x** ${e.item} — ${time(e.ts, 'f')}`),
         ].join('\n').slice(0, 2000),
         allowedMentions: { parse: [] },
         ...EPHEMERAL,
