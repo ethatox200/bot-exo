@@ -1,13 +1,13 @@
 import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
-import { addHeist, deleteHeist, getHeist, getHeistPay, getHeists, HEIST_TYPES, heistCounts, nameFor } from '../heists.js';
+import { addHeist, deleteHeist, getHeist, getHeistCooldowns, getHeistPay, getHeists, HEIST_TYPES, heistCounts, nameFor } from '../heists.js';
 import { logAction } from '../audit.js';
 import { EPHEMERAL, money, resolvePostChannel, time } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
-// Anti-triche : 1 déclaration du même type par personne toutes les X heures (1 h, Go Fast 24 h)
-const cooldownMs = (t) => (t.cooldownH ?? 1) * 3_600_000;
-const cooldownText = (t) => ((t.cooldownH ?? 1) === 1 ? '1 par heure' : `1 toutes les ${t.cooldownH} h`);
+// Anti-triche : 1 déclaration du même type par personne toutes les X heures (/braquages delai ; défaut 1 h, Go Fast 24 h)
+const hoursText = (h) => (h % 1 === 0 ? `${h} h` : (h < 1 ? `${Math.round(h * 60)} min` : `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}`));
+const cooldownText = (h) => (h <= 0 ? 'sans limite' : h === 1 ? '1 par heure' : `1 toutes les ${hoursText(h)}`);
 
 /**
  * Déclare un braquage pour le membre (commande OU bouton).
@@ -19,9 +19,11 @@ async function declare(interaction, type, { ephemeral = false } = {}) {
   const pay = getHeistPay(gid);
 
   // Anti-spam
-  const last = getHeists(gid, Date.now() - cooldownMs(t)).filter(h => h.user_id === interaction.user.id && h.type === type).at(-1);
+  const hours = getHeistCooldowns(gid)[type];
+  const cdMs = hours * 3_600_000;
+  const last = cdMs > 0 ? getHeists(gid, Date.now() - cdMs).filter(h => h.user_id === interaction.user.id && h.type === type).at(-1) : null;
   if (last) {
-    return interaction.reply({ content: `⏳ Tu as déjà déclaré ${t.article} ${time(last.ts, 'R')}. Maximum **${cooldownText(t)}** : tu pourras en déclarer un autre ${time(last.ts + cooldownMs(t), 'R')}.`, ...EPHEMERAL });
+    return interaction.reply({ content: `⏳ Tu as déjà déclaré ${t.article} ${time(last.ts, 'R')}. Maximum **${cooldownText(hours)}** : tu pourras en déclarer un autre ${time(last.ts + cdMs, 'R')}.`, ...EPHEMERAL });
   }
 
   const name = nameFor(gid, interaction.user.id, interaction.member?.displayName ?? interaction.user.username);
@@ -74,6 +76,7 @@ export async function handleHeistButton(interaction) {
 
 /** Message explicatif à épingler, avec un bouton par type. */
 function buildGuide(guild, pay) {
+  const cd = getHeistCooldowns(guild.id);
   const icon = guild.iconURL({ size: 256 });
   const embed = new EmbedBuilder()
     .setColor(0xf39c12)
@@ -101,7 +104,7 @@ function buildGuide(guild, pay) {
         name: '⚠️ ┃ À savoir',
         value: [
           '• Une déclaration = **un** braquage réellement fait',
-          `• Maximum **1 par heure** pour chaque type${Object.values(HEIST_TYPES).filter(x => (x.cooldownH ?? 1) !== 1).map(x => ` · ${x.emoji} ${x.label} : **${cooldownText(x)}**`).join('')}`,
+          `• Maximum : ${Object.entries(HEIST_TYPES).filter(([, x]) => !x.noButton).map(([k, x]) => `${x.emoji} **${cooldownText(cd[k])}**`).join(' · ')}`,
           '• Fausse déclaration = **sanction**',
           '• Erreur ? `/braquages annuler numero:…`',
         ].join('\n'),
@@ -134,6 +137,14 @@ export async function refreshGuides(client, guild, pay = getHeistPay(guild.id)) 
   return updated;
 }
 
+const delaiCommand = (sc) => {
+  sc.setName('delai').setDescription('Temps minimum entre 2 déclarations du même type par personne (staff)');
+  for (const [k, t] of Object.entries(HEIST_TYPES)) {
+    sc.addNumberOption(o => o.setName(k).setDescription(`Heures entre 2 ${t.label} (ex : 1, 0.5 = 30 min, 24 ; 0 = sans limite)`).setMinValue(0).setMaxValue(168));
+  }
+  return sc;
+};
+
 const paieCommand = (sc) => {
   sc.setName('paie').setDescription('Salaire donné par action (modifiable à tout moment, staff)');
   for (const [k, t] of Object.entries(HEIST_TYPES)) {
@@ -152,7 +163,8 @@ export default {
       .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon')))
     .addSubcommand(sc => sc.setName('annuler').setDescription('Annule une déclaration (erreur, doublon…)')
       .addIntegerOption(o => o.setName('numero').setDescription('Numéro affiché en bas de la déclaration').setRequired(true)))
-    .addSubcommand(paieCommand),
+    .addSubcommand(paieCommand)
+    .addSubcommand(delaiCommand),
 
   async execute(interaction) {
     const gid = interaction.guildId;
@@ -204,6 +216,25 @@ export default {
       }
       deleteHeist(gid, id);
       return interaction.reply({ content: `🗑️ Déclaration #${id} annulée : ${HEIST_TYPES[h.type]?.label ?? h.type} de **${h.name}** (${time(h.ts, 'f')}).`, allowedMentions: { parse: [] } });
+    }
+
+    if (sub === 'delai') {
+      if (!staff) return interaction.reply({ content: '⛔ Réservé au staff.', ...EPHEMERAL });
+      const cd = { ...getHeistCooldowns(gid) };
+      let changed = 0;
+      for (const k of Object.keys(HEIST_TYPES)) {
+        const v = interaction.options.getNumber(k);
+        if (v !== null) { cd[k] = Math.round(v * 60) / 60; changed++; }
+      }
+      await interaction.deferReply(EPHEMERAL);
+      let updated = 0;
+      if (changed) {
+        setSetting(gid, 'heist_cooldown', cd);
+        updated = await refreshGuides(interaction.client, interaction.guild, pay);
+      }
+      return interaction.editReply({
+        content: `⏳ **Délai entre 2 déclarations** (par personne)${changed ? ' — mis à jour, appliqué tout de suite' : ''} :\n${Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} ${t.label} : **${cooldownText(cd[k])}**`).join('\n')}${updated ? `\n-# 📌 ${updated} message(s) des braquages mis à jour.` : ''}`,
+      });
     }
 
     if (sub === 'paie') {

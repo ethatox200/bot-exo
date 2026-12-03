@@ -29,6 +29,12 @@ export const getHeistPay = (guildId) => ({
   ...(getSettings(guildId).heist_pay ?? {}),
 });
 
+/** Délai (heures) entre 2 déclarations du même type par personne, modifiable avec /braquages delai (0 = pas de limite). */
+export const getHeistCooldowns = (guildId) => ({
+  ...Object.fromEntries(Object.entries(HEIST_TYPES).map(([k, t]) => [k, t.cooldownH ?? 1])),
+  ...(getSettings(guildId).heist_cooldown ?? {}),
+});
+
 /** "🏧 2 · 🏪 1 · 🏠 3" (seulement les types > 0) */
 export const heistCounts = (obj) => Object.entries(HEIST_TYPES)
   .filter(([k]) => obj[k]).map(([k, t]) => `${t.emoji} ${obj[k]}`).join(' · ');
