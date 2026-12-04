@@ -7,7 +7,7 @@ import { startWeeklyScheduler } from './weekly.js';
 import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js';
 import { handlePositionPick, refreshPanels, seedPositions } from './positions.js';
 import { startRestockLiveTimer } from './restockLive.js';
-import { handleModeButton, startModeTimer } from './mode.js';
+import { handleModeButton, keepModeChannelClean, startModeTimer } from './mode.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -99,6 +99,8 @@ client.on(Events.GuildMemberAdd, async (member) => {
 // Lecture des logs en direct -> mise à jour du tableau de bord
 client.on(Events.MessageCreate, async (message) => {
   if (!message.guildId) return;
+  // 🧹 Salon du statut vente/réappro : aucun message à part le statut
+  if (await keepModeChannelClean(message).catch(() => false)) return;
   // 🛡️ Modération automatique (ignore bots, webhooks = logs du coffre, staff)
   if (await automodCheck(message).catch(err => { console.error('Automod :', err.message); return false; })) return;
   if (message.channelId !== getSettings(message.guildId).log_channel) return;

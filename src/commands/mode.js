@@ -17,6 +17,8 @@ export default {
         { name: '📦 Réappro (ses dépôts de drogue ne comptent pas dans les ventes)', value: 'reappro' },
         { name: '🛒 Vente (fin de sa réappro)', value: 'vente' }))
       .addIntegerOption(o => o.setName('duree').setDescription('Durée de la réappro en minutes (30 max)').setMinValue(5).setMaxValue(30)))
+    .addSubcommand(sc => sc.setName('pings').setDescription('Salon où envoyer les pings de changement de mode (jamais dans le salon du statut)')
+      .addChannelOption(o => o.setName('salon').setDescription('Salon (défaut : salon des alertes)').addChannelTypes(...TEXT_CHANNELS)))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche le statut actuel (visible par toi seul)'))
     .addSubcommand(sc => sc.setName('duree').setDescription('Combien de temps quelqu\'un reste « en vente » après avoir pris de la drogue')
       .addIntegerOption(o => o.setName('heures').setDescription('Heures (défaut 3)').setRequired(true).setMinValue(1).setMaxValue(24))),
@@ -48,6 +50,15 @@ Ses dépôts de drogue pendant ce temps comptent en **réappro** (pas dans ses v
 -# Une réappro détectée toute seule (300 en 15 min) se termine avec \`/reappro terminer\`.`, ...(ended ? {} : EPHEMERAL) });
     }
 
+    if (sub === 'pings') {
+      const ch = interaction.options.getChannel('salon');
+      if (ch && ch.id === getSettings(gid).mode_message?.channelId) {
+        return interaction.reply({ content: '❌ Pas dans le salon du statut : il doit rester propre. Choisis un autre salon.', ...EPHEMERAL });
+      }
+      setSetting(gid, 'mode_ping_channel', ch?.id ?? null);
+      return interaction.reply({ content: ch ? `✅ Les pings de changement de mode iront dans ${ch}.` : '✅ Les pings de changement de mode iront dans le **salon des alertes**.', ...EPHEMERAL });
+    }
+
     if (sub === 'duree') {
       const hours = interaction.options.getInteger('heures');
       setSetting(gid, 'mode_sale_hours', hours);
@@ -67,7 +78,7 @@ Ses dépôts de drogue pendant ce temps comptent en **réappro** (pas dans ses v
       await oldCh?.messages.delete(old.messageId).catch(() => {});
     }
     return interaction.reply({
-      content: `✅ Statut posté dans ${channel}. Il passe tout seul en **🔴 mode réappro** dès qu'une réappro est détectée (300 en 15 min) ou lancée avec \`/reappro lancer\`, puis revient en **🟢 mode vente** quand elle se termine.`,
+      content: `✅ Statut posté dans ${channel}. Le salon reste propre : tout autre message y est supprimé, et les pings vont dans le salon des alertes (\`/mode pings\` pour changer). Il passe tout seul en **🔴 mode réappro** dès qu'une réappro est détectée (300 en 15 min) ou lancée avec \`/reappro lancer\`, puis revient en **🟢 mode vente** quand elle se termine.`,
       ...EPHEMERAL,
     });
   },

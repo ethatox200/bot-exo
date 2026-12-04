@@ -231,9 +231,14 @@ function modeChanges(guildId) {
 }
 
 /** 🔔 Ping du rôle quand le mode du groupe change + ping perso de ceux qui changent de mode. */
-async function pingChanges(guildId, channel, ch) {
+async function pingChanges(client, guildId, ch) {
   if (!ch || (ch.group === null && !ch.entered.length && !ch.left.length)) return;
   const s = getSettings(guildId);
+  // Jamais dans le salon du statut (il reste propre) : salon choisi avec /mode pings, sinon le salon des alertes
+  const target = s.mode_ping_channel ?? s.alerts?.channelId;
+  if (!target || target === s.mode_message?.channelId) return;
+  const channel = await client.channels.fetch(target).catch(() => null);
+  if (!channel) return;
   const role = s.mode_ping_role;
   const links = getLinks(guildId);
   const users = new Set();
@@ -247,12 +252,19 @@ async function pingChanges(guildId, channel, ch) {
   if (ch.group === false) lines.push(`${role ? `<@&${role}> ` : ''}🟢 **Fin de la réappro : tout le monde repasse en MODE VENTE**`);
   if (ch.entered.length) lines.push(`📦 Passe(nt) en **mode réappro** : ${ch.entered.map(who).join(', ')}`);
   if (ch.left.length) lines.push(`🛒 Repasse(nt) en **mode vente** : ${ch.left.map(who).join(', ')}`);
-  const msg = await channel.send({
+  await channel.send({
     content: lines.join('\n').slice(0, 2000),
     allowedMentions: { roles: role && ch.group !== null ? [role] : [], users: [...users] },
-  }).catch(err => { console.error('Ping mode :', err.message); return null; });
-  // Le ping a notifié : on l'efface au bout de 30 min pour garder le salon propre
-  if (msg) setTimeout(() => msg.delete().catch(() => {}), 30 * 60_000).unref?.();
+  }).catch(err => console.error('Ping mode :', err.message));
+}
+
+/** 🧹 Salon du statut : tout autre message que le statut est supprimé (le salon reste propre). */
+export async function keepModeChannelClean(message) {
+  const ref = getSettings(message.guildId).mode_message;
+  if (!ref || message.channelId !== ref.channelId || message.id === ref.messageId) return false;
+  if (message.author?.id === message.client.user.id && message.embeds.length) return false; // le statut qu'on vient de poster
+  await message.delete().catch(() => {});
+  return true;
 }
 
 /** Met à jour le message de statut (seulement s'il a changé). Un seul à la fois par serveur. */
@@ -272,7 +284,7 @@ async function doUpdate(client, guildId) {
   const { timestamp, ...rest } = embed.toJSON();
   const sig = JSON.stringify(rest);
   const channel = await client.channels.fetch(ref.channelId).catch(() => null);
-  if (channel) await pingChanges(guildId, channel, changes);
+  await pingChanges(client, guildId, changes);
   if (lastSent.get(guildId) === sig) return;
   const message = await channel?.messages.fetch(ref.messageId).catch(() => null);
   if (!message) {
