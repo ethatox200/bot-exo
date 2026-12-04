@@ -10,6 +10,7 @@ import { startRestockLiveTimer } from './restockLive.js';
 import { handleModeButton, keepModeChannelClean, startModeTimer } from './mode.js';
 import { onMusicVoiceUpdate } from './music.js';
 import { handleMusicButton } from './commands/musique.js';
+import { handlePatchnoteModal } from './commands/patchnote.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -199,6 +200,12 @@ client.on(Events.InteractionCreate, (interaction) => {
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
+  // Formulaire /patchnote (réservé à la gestion)
+  if (interaction.isModalSubmit() && interaction.customId === 'patchnote:form') {
+    if (!hasAccess(interaction)) return interaction.reply({ content: "⛔ Tu n'as pas accès à cette commande.", ...EPHEMERAL });
+    return handlePatchnoteModal(interaction).catch(err => replyError(interaction, 'Patchnote', err));
+  }
+
   // Formulaire /stock inventaire (réservé à la gestion)
   if (interaction.isModalSubmit() && interaction.customId === 'stock:inventory') {
     if (!hasAccess(interaction)) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette commande.', ...EPHEMERAL });

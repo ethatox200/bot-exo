@@ -53,6 +53,7 @@ const SECTIONS = [
       '`/payer membre|tous|statut|annuler` — suivi des salaires versés',
       '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
       '`/reappro lancer|periode|terminer` — déclarer / arrêter une réappro (les dépôts ne comptent pas dans les ventes)',
+      '`/patchnote publier|modifier|salon` — 📢 annoncer les nouveautés (formulaire déjà pré-rempli avec les dernières nouveautés du bot)',
       '`/mode salon|voir|duree` — message avec tout le monde : 🟢 mode vente / 🔴 mode réappro, statut de chacun',
       '`/mode joueur` — passer un membre en 📦 réappro ou en 🛒 vente',
       "`/ajuster ventes|salaire|argent|braquage` — modifier les stats d'un joueur (ventes, salaire, argent sale, ATM / supérette / cambriolage / go fast)",
