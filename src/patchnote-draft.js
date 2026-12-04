@@ -3,22 +3,20 @@
  * Changer `id` à chaque nouveau brouillon : une fois publié, il n'est plus proposé.
  */
 export const PATCHNOTE_DRAFT = {
-  id: '2026-12-04',
-  title: 'Mode vente / réappro, musique et plus',
+  id: '2026-12-04-musique',
+  title: '🎵 La musique arrive sur le serveur',
   news: [
-    '🚦 Nouveau salon de statut : on voit en direct qui est en 🛒 mode vente et qui est en 📦 mode réappro',
-    '📦 Quand une réappro arrive (300 en 15 min), ceux qui déposent passent tout seuls en mode réappro (30 min max) ; les autres restent en mode vente',
-    '🛒📦 Deux boutons dans le message des braquages : « Mode vente » et « Mode réappro » pour changer ton mode toi-même (avant de déposer une réappro)',
-    '🔔 Tu es pingé quand ton mode change',
-    '🎵 Musique en vocal : /musique jouer (titre ou lien YouTube, SoundCloud, Spotify) avec pause, passer, boucle, volume et file d\'attente',
-    '📜 /joueur logs : tous les logs du coffre d\'un membre, jour par jour avec l\'heure',
-    '📢 Les patchnotes arrivent dans ce salon à chaque nouveauté',
+    '🎶 Le bot peut maintenant mettre de la musique dans les salons vocaux, pour tout le monde',
+    '▶️ /musique jouer : tape un titre, un artiste, ou colle un lien YouTube, SoundCloud ou Spotify',
+    '➕ Si une musique est déjà en cours, la tienne est ajoutée à la file d\'attente',
+    '🎛️ Un panneau « En cours » s\'affiche avec la pochette, la suite de la file et 4 boutons : ⏯️ pause · ⏭️ passer · 🔁 boucle · ⏹️ stop',
+    '📜 /musique file : voir ce qui passe et ce qui arrive ensuite',
+    '🔊 /musique volume : régler le volume de 1 à 150 %',
+    '🔀 /musique melanger : mélanger la file · 🗑️ /musique retirer : enlever un morceau',
   ].join('\n'),
   changes: [
-    '⏳ Le délai entre 2 déclarations de braquage est maintenant réglable pour chaque type',
-    '🧾 La fiche /joueur est plus courte (la liste détaillée des dépôts avec details:True)',
+    '🎧 Il faut être dans le même salon vocal que le bot pour le contrôler',
+    '👋 Le bot quitte le vocal tout seul après 3 min sans musique ou s\'il reste seul',
   ].join('\n'),
-  fixes: [
-    '📅 Les dates mal affichées dans /joueur et /armes s\'affichent correctement',
-  ].join('\n'),
+  fixes: '',
 };
