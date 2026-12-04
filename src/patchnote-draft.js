@@ -19,6 +19,6 @@ export const PATCHNOTE_DRAFT = {
     '🧾 La fiche /joueur est plus courte (la liste détaillée des dépôts avec details:True)',
   ].join('\n'),
   fixes: [
-    '📅 Les dates qui s\'affichaient en <t:…:g> dans /joueur et /armes s\'affichent correctement',
+    '📅 Les dates mal affichées dans /joueur et /armes s\'affichent correctement',
   ].join('\n'),
 };
