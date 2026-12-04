@@ -8,6 +8,8 @@ import { handleInactiveButton, onNewLog, startAlertScheduler } from './alerts.js
 import { handlePositionPick, refreshPanels, seedPositions } from './positions.js';
 import { startRestockLiveTimer } from './restockLive.js';
 import { handleModeButton, keepModeChannelClean, startModeTimer } from './mode.js';
+import { onMusicVoiceUpdate } from './music.js';
+import { handleMusicButton } from './commands/musique.js';
 import { catchUpLogs, startBackups, startLogWatchdog } from './maintenance.js';
 import { logCommand, logAction, logSystem } from './audit.js';
 import { health, noteError } from './health.js';
@@ -80,6 +82,7 @@ client.on(Events.MessageUpdate, async (old, message) => {
 // 🔊 Salons vocaux temporaires
 client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   onVoiceStateUpdate(oldState, newState).catch(err => console.error('Vocal :', err.message));
+  try { onMusicVoiceUpdate(oldState, newState); } catch (err) { console.error('Musique :', err.message); }
 });
 
 // 👤 Rôle automatique à l'arrivée
@@ -146,7 +149,7 @@ function hasAccess(interaction) {
   if (interaction.commandName === 'aide') return true;
 
   // /atm, /superette, /braquages : tous les membres (annuler / paie vérifient eux-mêmes le staff)
-  if (['atm', 'superette', 'cambriolage', 'gofast', 'braquages', 'mes-stats'].includes(interaction.commandName)) return true;
+  if (['atm', 'superette', 'cambriolage', 'gofast', 'braquages', 'mes-stats', 'musique'].includes(interaction.commandName)) return true;
 
   // /absence declarer|annuler|mes-absences : ouvert à tous les membres
   if (interaction.commandName === 'absence' && ABSENCE_PUBLIC.includes(interaction.options.getSubcommand(false))) return true;
@@ -211,6 +214,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
     const allowed = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && memberHasRole(interaction.member, r));
     if (!allowed) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette action.', ...EPHEMERAL });
     return handleInactiveButton(interaction).catch(err => replyError(interaction, 'Inactif MP', err));
+  }
+
+  // 🎵 Boutons du panneau musique (ceux qui sont dans le vocal du bot)
+  if (interaction.isButton() && interaction.customId.startsWith('music:')) {
+    return handleMusicButton(interaction).catch(err => replyError(interaction, 'Musique', err));
   }
 
   // 🛒 / 📦 Boutons « Mode vente / Mode réappro » (ouverts à tous : chacun change son propre mode)

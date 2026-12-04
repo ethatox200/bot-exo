@@ -3,9 +3,12 @@
 FROM node:24-slim
 
 # Fuseau horaire (clôture du lundi 00h à l'heure française) + police pour écrire sur la carte des positions
+# + 🎵 ffmpeg et yt-dlp pour la musique (/musique)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tzdata fonts-dejavu-core \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends tzdata fonts-dejavu-core ffmpeg ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o /usr/local/bin/yt-dlp \
+ && chmod a+rx /usr/local/bin/yt-dlp
 ENV TZ=Europe/Paris \
     NODE_ENV=production
 

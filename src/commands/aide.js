@@ -20,6 +20,7 @@ const SECTIONS = [
       '`/atm` · `/superette` · `/cambriolage` · `/gofast` — déclarer un braquage (+ salaire, max 1/heure par type, Go Fast 1/24 h)',
       '`/braquages recap` — récap de la semaine · `/braquages annuler` — annuler une erreur',
       '`/mes-stats` — ton détail de la semaine : ventes, salaire, paie, braquages (visible par toi seul)',
+      '`/musique jouer` — 🎵 musique dans ton salon vocal (titre ou lien YouTube / SoundCloud / Spotify) · `passer` `pause` `stop` `file` `volume` `boucle`',
       '`/aide` — cette aide',
     ],
   },
