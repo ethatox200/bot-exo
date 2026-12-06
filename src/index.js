@@ -57,6 +57,8 @@ client.once(Events.ClientReady, async (c) => {
   startAlertScheduler(client);
   startRestockLiveTimer(client); // réappros en direct : « plus que 2 min » / « terminée »
   startModeTimer(client);        // salon statut : 🟢 mode vente / 🔴 mode réappro
+  // 📊 Tableau de la semaine + stock : remis à jour au démarrage (nouvelle version = nouvel affichage tout de suite)
+  for (const guild of c.guilds.cache.values()) scheduleDashboardUpdate(client, guild.id);
   startBackups();
   startLogWatchdog(client);   // relit les derniers logs toutes les 2 min
   startEventScheduler(client);
