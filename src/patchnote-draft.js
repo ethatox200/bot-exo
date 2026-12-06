@@ -17,6 +17,7 @@ export const PATCHNOTE_DRAFT = {
   changes: [
     '🎧 Il faut être dans le même salon vocal que le bot pour le contrôler',
     '👋 Le bot quitte le vocal tout seul après 3 min sans musique ou s\'il reste seul',
+    '🏴 Le tableau de la semaine et le bilan de fin de semaine affichent le total des braquages : ATM, supérettes, cambriolages, Go Fast',
   ].join('\n'),
   fixes: '',
 };

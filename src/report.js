@@ -1,6 +1,6 @@
 import { computeStats } from './stats.js';
 import { getPayments, getLinks } from './db.js';
-import { heistCounts } from './heists.js';
+import { heistCounts, heistTotals } from './heists.js';
 import { buildEmbeds, fmt, money, time } from './utils.js';
 
 /** Puretés d'une drogue, de la plus haute à la plus basse. */
@@ -81,6 +81,7 @@ export function buildReport(guildId, title = '📊 Bilan', { since, until } = {}
     `💵 Total salaires : **${money(totalSalary)}** (${money(settings.salary_per_unit)} / drogue vendue)`,
     toPay ? `🧾 Payés : **${paidCount}/${toPay}**${remaining > 0 ? ` · reste à verser **${money(remaining)}**` : ' · ✅ tout le monde est payé'}` : null,
     `🌿 Total vendu : **${fmt(totalSold)}** · 💰 Argent sale ramené : **${money(totalCash)}** · 📦 Réappro : **${fmt(totalRestock)}**`,
+    `🏴 Braquages : ${heistTotals(players)}`,
     totalMissing > 0 ? `⚠️ **${players.filter(p => p.suspicious).length} membre(s) suspect(s)** : argent ramené très inférieur aux ventes` : null,
   ].filter(Boolean).join('\n');
 

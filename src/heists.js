@@ -39,6 +39,14 @@ export const getHeistCooldowns = (guildId) => ({
 export const heistCounts = (obj) => Object.entries(HEIST_TYPES)
   .filter(([k]) => obj[k]).map(([k, t]) => `${t.emoji} ${obj[k]}`).join(' · ');
 
+/** Totaux de la semaine, tous types affichés (même à 0) : "🏧 ATM **5** · 🏪 Supérette **0** · … · Total **9**" */
+export function heistTotals(players) {
+  const tot = Object.fromEntries(Object.keys(HEIST_TYPES).map(k => [k, 0]));
+  let all = 0;
+  for (const p of players) for (const k of Object.keys(tot)) { tot[k] += p[k] ?? 0; all += p[k] ?? 0; }
+  return Object.entries(HEIST_TYPES).map(([k, t]) => `${t.emoji} ${t.label} **${tot[k]}**`).join(' · ') + ` · Total **${all}**`;
+}
+
 /** Nom à utiliser pour un membre : son nom RP lié (/lier), sinon son pseudo Discord. */
 export function nameFor(guildId, userId, fallback) {
   const rp = [...getLinks(guildId)].find(([, id]) => id === userId)?.[0];

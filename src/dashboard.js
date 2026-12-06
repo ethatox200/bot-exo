@@ -5,7 +5,7 @@ import { fmt, money, time } from './utils.js';
 import { nextBoundary } from './weekly.js';
 import { buildStockEmbed } from './stock.js';
 import { goalLines } from './goals.js';
-import { heistCounts } from './heists.js';
+import { heistCounts, heistTotals } from './heists.js';
 import { updateModeMessage } from './mode.js';
 
 const MAX_DESC = 3000; // le message contient aussi le cadre du stock (limite Discord : 6000 au total)
@@ -57,6 +57,7 @@ export function buildDashboard(guildId) {
         value: settings.weekly.enabled ? time(nextBoundary(settings.weekly.day, settings.weekly.hour), 'R') : 'manuelle',
         inline: true,
       },
+      { name: '🏴 Braquages de la semaine', value: heistTotals(players), inline: false },
     )
     .setDescription(desc + `\n\n-# Salaire : ${money(settings.salary_per_unit)} / drogue vendue · ⚠️ suspect = argent ramené très inférieur aux ventes (voir /bilan)`)
     .setFooter({ text: 'Mis à jour automatiquement à chaque log' })
