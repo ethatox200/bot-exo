@@ -4,7 +4,13 @@ import {
 import { getSettings, setSetting } from '../db.js';
 import { EPHEMERAL } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
-import { PATCHNOTE_DRAFT } from '../patchnote-draft.js';
+import { PATCHNOTE_DRAFTS } from '../patchnote-draft.js';
+
+/** Brouillons déjà publiés (ancien réglage patchnote_draft_used gardé). */
+const usedDrafts = (gid) => {
+  const s = getSettings(gid);
+  return new Set([...(s.patchnote_drafts_used ?? []), ...(s.patchnote_draft_used ? [s.patchnote_draft_used] : [])]);
+};
 
 /**
  * 📢 Patchnotes : /patchnote publier ouvre un formulaire (plusieurs lignes possibles),
@@ -60,7 +66,9 @@ export default {
     .setDescription('📢 Annoncer les nouveautés du serveur / du bot dans le salon patchnote')
     .addSubcommand(sc => sc.setName('publier').setDescription('Écrire et publier un patchnote (ouvre un formulaire)')
       .addRoleOption(o => o.setName('mention').setDescription('Rôle à mentionner (optionnel)'))
-      .addAttachmentOption(o => o.setName('image').setDescription('Image à afficher en bas (optionnel)')))
+      .addAttachmentOption(o => o.setName('image').setDescription('Image à afficher en bas (optionnel)'))
+      .addStringOption(o => o.setName('brouillon').setDescription('Texte déjà écrit à pré-remplir (défaut : le prochain pas encore publié)')
+        .addChoices(...PATCHNOTE_DRAFTS.map(d => ({ name: d.title.slice(0, 100), value: d.id })), { name: '📄 Formulaire vide', value: 'vide' })))
     .addSubcommand(sc => sc.setName('modifier').setDescription('Modifier un patchnote déjà publié')
       .addIntegerOption(o => o.setName('numero').setDescription('Numéro (défaut : le dernier)').setMinValue(1)))
     .addSubcommand(sc => sc.setName('salon').setDescription('Choisir le salon des patchnotes')
@@ -91,7 +99,10 @@ export default {
     const img = interaction.options.getAttachment('image');
     if (img && !img.contentType?.startsWith('image/')) return interaction.reply({ content: '❌ Le fichier doit être une image.', ...EPHEMERAL });
     // 📝 Brouillon déjà écrit (nouveautés du bot) : pré-rempli s'il n'a pas encore été publié
-    const draft = getSettings(gid).patchnote_draft_used === PATCHNOTE_DRAFT.id ? null : PATCHNOTE_DRAFT;
+    const choice = interaction.options.getString('brouillon');
+    const draft = choice === 'vide' ? null
+      : choice ? PATCHNOTE_DRAFTS.find(d => d.id === choice)
+        : PATCHNOTE_DRAFTS.find(d => !usedDrafts(gid).has(d.id)) ?? null;
     pending.set(interaction.user.id, { roleId: interaction.options.getRole('mention')?.id ?? null, image: img ? { url: img.url, name: img.name } : null, draftId: draft?.id });
     return interaction.showModal(modal(draft ?? {}));
   },
@@ -146,6 +157,6 @@ export async function handlePatchnoteModal(interaction) {
   });
   Object.assign(note, { channelId: channel.id, messageId: msg.id });
   setSetting(gid, 'patchnotes', [...notes, note].slice(-100));
-  if (ctx.draftId) setSetting(gid, 'patchnote_draft_used', ctx.draftId); // brouillon publié : plus proposé
+  if (ctx.draftId) setSetting(gid, 'patchnote_drafts_used', [...usedDrafts(gid), ctx.draftId].slice(-50)); // brouillon publié : plus proposé
   return interaction.editReply(`✅ Patchnote #${n} publié : ${msg.url}`);
 }
