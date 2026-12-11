@@ -34,4 +34,11 @@ export const PATCHNOTE_DRAFTS = [
     changes: '',
     fixes: '',
   },
+  {
+    id: '2026-12-12-sanction-admins',
+    title: '⚖️ /sanction ouverte à tous les admins',
+    news: '',
+    changes: '🛡️ Tous les membres qui ont un rôle administrateur sur le serveur peuvent maintenant utiliser /sanction',
+    fixes: '',
+  },
 ];

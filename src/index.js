@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Events } from 'discord.js';
+import { Client, GatewayIntentBits, Events, PermissionFlagsBits } from 'discord.js';
 import { commands } from './commands/index.js';
 import { getSettings } from './db.js';
 import { recordMessage, unparsedActionLines } from './parser.js';
@@ -156,6 +156,9 @@ function hasAccess(interaction) {
 
   // /absence declarer|annuler|mes-absences : ouvert à tous les membres
   if (interaction.commandName === 'absence' && ABSENCE_PUBLIC.includes(interaction.options.getSubcommand(false))) return true;
+
+  // /sanction : tous les membres qui ont un rôle administrateur sur le serveur (permission Administrateur)
+  if (interaction.commandName === 'sanction' && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
 
   // /mod et /automod : aussi les rôles modérateurs
   if (['mod', 'automod', 'antiraid', 'sanction'].includes(interaction.commandName) && (settings.mod_roles ?? []).some(r => memberHasRole(interaction.member, r))) {
