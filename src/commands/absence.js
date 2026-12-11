@@ -3,7 +3,7 @@ import {
   ModalBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db, getSettings, setSetting } from '../db.js';
-import { EPHEMERAL, parseDate, resolvePostChannel, time } from '../utils.js';
+import { EPHEMERAL, isAdmin, parseDate, resolvePostChannel, time } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
 db.exec(`
@@ -186,7 +186,7 @@ export default {
       const a = db.prepare('SELECT * FROM absences WHERE guild_id = ? AND id = ?').get(gid, id);
       const s = getSettings(gid);
       const roles = interaction.member.roles.cache;
-      const isStaff = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && roles.has(r));
+      const isStaff = isAdmin(interaction.member) || [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && roles.has(r));
       if (!a || (a.user_id !== uid && !isStaff)) return interaction.reply({ content: '❌ Absence introuvable.', ...EPHEMERAL });
       db.prepare('DELETE FROM absences WHERE id = ?').run(id);
       return interaction.reply({ content: `🗑️ Absence #${id} annulée.`, ...EPHEMERAL });

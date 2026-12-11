@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
 import { getSettings } from '../db.js';
-import { EPHEMERAL } from '../utils.js';
+import { EPHEMERAL, isAdmin } from '../utils.js';
 
 /**
  * Niveaux d'accès :
@@ -110,7 +110,7 @@ const has = (member, id) => !!id && member.roles.cache.has(id);
 function levelsOf(member, guildId) {
   const s = getSettings(guildId);
   const t = s.tickets ?? {};
-  const gestion = has(member, s.manager_role);
+  const gestion = has(member, s.manager_role) || isAdmin(member);
   const ticketRoles = [t.staffRole, ...(t.allRoles ?? []), ...Object.values(t.roles ?? {}).flat()];
   return {
     tous: true,

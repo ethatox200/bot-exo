@@ -36,9 +36,12 @@ export const PATCHNOTE_DRAFTS = [
   },
   {
     id: '2026-12-12-sanction-admins',
-    title: '⚖️ /sanction ouverte à tous les admins',
+    title: '🛡️ Les commandes de gestion ouvertes à tous les admins',
     news: '',
-    changes: '🛡️ Tous les membres qui ont un rôle administrateur sur le serveur peuvent maintenant utiliser /sanction',
+    changes: [
+      '🛡️ Tous les membres qui ont un rôle administrateur sur le serveur ont maintenant accès à toutes les commandes de gestion du bot (/joueur, /bilan, /payer, /sanction…)',
+      '🎫 Ils peuvent aussi gérer les tickets et annuler les déclarations de braquage',
+    ].join('\n'),
     fixes: '',
   },
 ];

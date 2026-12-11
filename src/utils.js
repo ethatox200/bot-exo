@@ -43,6 +43,9 @@ export const money = (n) => `${fmt(n)} $`;
 export const time = (ts, style = 'f') => `<t:${Math.floor(ts / 1000)}:${style}>`;
 export const EPHEMERAL = { flags: MessageFlags.Ephemeral };
 
+/** Membre avec la permission Administrateur sur le serveur : mêmes droits que le rôle de gestion du bot. */
+export const isAdmin = (member) => !!member?.permissions?.has?.(PermissionFlagsBits.Administrator);
+
 /**
  * "25/12" ou "25/12/2026" (+ "21h", "21:30") -> timestamp (heure locale du serveur, Europe/Paris en prod).
  * Retourne null si invalide.

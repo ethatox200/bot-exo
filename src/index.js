@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Events, PermissionFlagsBits } from 'discord.js';
+import { Client, GatewayIntentBits, Events } from 'discord.js';
 import { commands } from './commands/index.js';
 import { getSettings } from './db.js';
 import { recordMessage, unparsedActionLines } from './parser.js';
@@ -23,7 +23,7 @@ import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from '
 import { handleHeistButton, refreshGuides } from './commands/braquage.js';
 import { onVoiceStateUpdate, handleVoiceInteraction, cleanupRooms } from './voice.js';
 import { handleTicketInteraction, isTicketStaff, getTicket } from './tickets.js';
-import { EPHEMERAL } from './utils.js';
+import { EPHEMERAL, isAdmin } from './utils.js';
 
 if (!process.env.DISCORD_TOKEN) {
   console.error('❌ DISCORD_TOKEN manquant dans le fichier .env');
@@ -133,7 +133,7 @@ client.on(Events.MessageUpdate, async (_old, message) => {
 });
 
 /**
- * Accès : UNIQUEMENT les membres ayant le rôle de gestion (même les admins sans le rôle sont refusés).
+ * Accès : les membres ayant le rôle de gestion OU la permission Administrateur sur le serveur.
  * Anti-blocage : si le rôle n'existe plus, le propriétaire du serveur peut utiliser /config role.
  */
 function hasAccess(interaction) {
@@ -157,8 +157,8 @@ function hasAccess(interaction) {
   // /absence declarer|annuler|mes-absences : ouvert à tous les membres
   if (interaction.commandName === 'absence' && ABSENCE_PUBLIC.includes(interaction.options.getSubcommand(false))) return true;
 
-  // /sanction : tous les membres qui ont un rôle administrateur sur le serveur (permission Administrateur)
-  if (interaction.commandName === 'sanction' && interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
+  // 🛡️ Admins du serveur (permission Administrateur) : mêmes droits que le rôle de gestion
+  if (isAdmin(interaction.member)) return true;
 
   // /mod et /automod : aussi les rôles modérateurs
   if (['mod', 'automod', 'antiraid', 'sanction'].includes(interaction.commandName) && (settings.mod_roles ?? []).some(r => memberHasRole(interaction.member, r))) {
@@ -223,7 +223,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   // 📩 « Prévenir en MP » sur l'alerte membre inactif (gestion + modérateurs)
   if (interaction.isButton() && interaction.customId.startsWith('inactive:dm:')) {
     const s = getSettings(interaction.guildId);
-    const allowed = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && memberHasRole(interaction.member, r));
+    const allowed = isAdmin(interaction.member) || [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && memberHasRole(interaction.member, r));
     if (!allowed) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette action.', ...EPHEMERAL });
     return handleInactiveButton(interaction).catch(err => replyError(interaction, 'Inactif MP', err));
   }

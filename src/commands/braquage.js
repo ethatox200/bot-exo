@@ -2,7 +2,7 @@ import { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, But
 import { getSettings, setSetting } from '../db.js';
 import { addHeist, deleteHeist, getHeist, getHeistCooldowns, getHeistPay, getHeists, HEIST_TYPES, heistCounts, nameFor } from '../heists.js';
 import { logAction } from '../audit.js';
-import { EPHEMERAL, money, resolvePostChannel, time } from '../utils.js';
+import { EPHEMERAL, isAdmin, money, resolvePostChannel, time } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
 // Anti-triche : 1 déclaration du même type par personne toutes les X heures (/braquages delai ; défaut 1 h, Go Fast 24 h)
@@ -170,7 +170,7 @@ export default {
     const gid = interaction.guildId;
     const sub = interaction.options.getSubcommand();
     const s = getSettings(gid);
-    const staff = [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && interaction.member.roles.cache.has(r));
+    const staff = isAdmin(interaction.member) || [s.manager_role, ...(s.mod_roles ?? [])].some(r => r && interaction.member.roles.cache.has(r));
     const pay = getHeistPay(gid);
 
     if (sub === 'guide') {

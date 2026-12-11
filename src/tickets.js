@@ -3,7 +3,7 @@ import {
   MessageFlags, ModalBuilder, PermissionFlagsBits, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db, getSettings, setLink, setSetting } from './db.js';
-import { time } from './utils.js';
+import { isAdmin, time } from './utils.js';
 import { logAction } from './audit.js';
 
 const EPHEMERAL = { flags: MessageFlags.Ephemeral };
@@ -106,7 +106,7 @@ export function categoryFor(guildId, type) {
 /** Staff d'un ticket = un des rôles de ce type OU rôle de gestion du bot. */
 export function isTicketStaff(member, guildId, type) {
   const s = getSettings(guildId);
-  return rolesFor(guildId, type).some(r => hasRole(member, r)) || hasRole(member, s.manager_role);
+  return rolesFor(guildId, type).some(r => hasRole(member, r)) || hasRole(member, s.manager_role) || isAdmin(member);
 }
 
 const pad = (n) => String(n).padStart(4, '0');
