@@ -2,7 +2,7 @@ import {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder,
 } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
-import { EPHEMERAL } from '../utils.js';
+import { EPHEMERAL, resolvePostChannel } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 import { PATCHNOTE_DRAFTS } from '../patchnote-draft.js';
 
@@ -72,14 +72,16 @@ export default {
     .addSubcommand(sc => sc.setName('modifier').setDescription('Modifier un patchnote déjà publié')
       .addIntegerOption(o => o.setName('numero').setDescription('Numéro (défaut : le dernier)').setMinValue(1)))
     .addSubcommand(sc => sc.setName('salon').setDescription('Choisir le salon des patchnotes')
-      .addChannelOption(o => o.setName('salon').setDescription('Salon').setRequired(true).addChannelTypes(...TEXT_CHANNELS))),
+      .addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(...TEXT_CHANNELS))
+      .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon'))),
 
   async execute(interaction) {
     const gid = interaction.guildId;
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'salon') {
-      const ch = interaction.options.getChannel('salon');
+      const ch = await resolvePostChannel(interaction); // salon OU id
+      if (!ch) return;
       setSetting(gid, 'patchnote_channel', ch.id);
       return interaction.reply({ content: `✅ Les patchnotes seront publiés dans ${ch}. Écris-en un avec \`/patchnote publier\`.`, ...EPHEMERAL });
     }

@@ -1,7 +1,7 @@
 import { SlashCommandBuilder, ChannelType } from 'discord.js';
 import { getSettings, setSetting } from '../db.js';
 import { AUTOMOD_DEFAULTS, getAutomod } from '../moderation.js';
-import { EPHEMERAL } from '../utils.js';
+import { EPHEMERAL, resolvePostChannel } from '../utils.js';
 import { TEXT_CHANNELS } from './tableau.js';
 
 const FILTERS = {
@@ -52,7 +52,8 @@ export default {
       .addRoleOption(o => o.setName('role2').setDescription('Rôle 2'))
       .addRoleOption(o => o.setName('role3').setDescription('Rôle 3')))
     .addSubcommand(sc => sc.setName('logs').setDescription('Salon des logs de modération (défaut : journal des actions)')
-      .addChannelOption(o => o.setName('salon').setDescription('Salon').setRequired(true).addChannelTypes(...TEXT_CHANNELS))),
+      .addChannelOption(o => o.setName('salon').setDescription('Salon').addChannelTypes(...TEXT_CHANNELS))
+      .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon'))),
 
   async execute(interaction) {
     const gid = interaction.guildId;
@@ -79,7 +80,11 @@ export default {
 
     if (sub === 'activer') cfg.enabled = interaction.options.getBoolean('etat');
     if (sub === 'filtre') cfg[FILTERS[interaction.options.getString('filtre')][0]] = interaction.options.getBoolean('etat');
-    if (sub === 'logs') cfg.logChannelId = interaction.options.getChannel('salon').id;
+    if (sub === 'logs') {
+      const ch = await resolvePostChannel(interaction); // salon OU id
+      if (!ch) return;
+      cfg.logChannelId = ch.id;
+    }
     if (sub === 'ignorer') {
       const toggle = (list, id) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]);
       const role = interaction.options.getRole('role');

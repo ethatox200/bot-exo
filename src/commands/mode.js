@@ -18,7 +18,8 @@ export default {
         { name: '🛒 Vente (fin de sa réappro)', value: 'vente' }))
       .addIntegerOption(o => o.setName('duree').setDescription('Durée de la réappro en minutes (30 max)').setMinValue(5).setMaxValue(30)))
     .addSubcommand(sc => sc.setName('pings').setDescription('Salon où envoyer les pings de changement de mode (jamais dans le salon du statut)')
-      .addChannelOption(o => o.setName('salon').setDescription('Salon (défaut : salon des alertes)').addChannelTypes(...TEXT_CHANNELS)))
+      .addChannelOption(o => o.setName('salon').setDescription('Salon (défaut : salon des alertes)').addChannelTypes(...TEXT_CHANNELS))
+      .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon')))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche le statut actuel (visible par toi seul)'))
     .addSubcommand(sc => sc.setName('duree').setDescription('Combien de temps quelqu\'un reste « en vente » après avoir pris de la drogue')
       .addIntegerOption(o => o.setName('heures').setDescription('Heures (défaut 3)').setRequired(true).setMinValue(1).setMaxValue(24))),
@@ -51,7 +52,9 @@ Ses dépôts de drogue pendant ce temps comptent en **réappro** (pas dans ses v
     }
 
     if (sub === 'pings') {
-      const ch = interaction.options.getChannel('salon');
+      const useDefault = !interaction.options.getChannel('salon') && !interaction.options.getString('id');
+      const ch = useDefault ? null : await resolvePostChannel(interaction); // salon OU id
+      if (!useDefault && !ch) return;
       if (ch && ch.id === getSettings(gid).mode_message?.channelId) {
         return interaction.reply({ content: '❌ Pas dans le salon du statut : il doit rester propre. Choisis un autre salon.', ...EPHEMERAL });
       }
