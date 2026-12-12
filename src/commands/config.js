@@ -3,6 +3,17 @@ import { getSettings, setSetting } from '../db.js';
 import { EPHEMERAL, resolvePostChannel, time } from '../utils.js';
 import { DAYS, lastBoundary, nextBoundary } from '../weekly.js';
 
+/** Rôle donné par l'option `role` ou par son identifiant (option `id`). */
+async function pickRole(interaction) {
+  const role = interaction.options.getRole('role');
+  if (role) return { role };
+  const rawId = interaction.options.getString('id')?.replace(/\D/g, '');
+  if (!rawId) return { role: null };
+  const found = await interaction.guild.roles.fetch(rawId).catch(() => null);
+  if (!found) return { error: `❌ Aucun rôle avec l'identifiant \`${rawId}\` sur ce serveur (clic droit sur le rôle → Copier l'identifiant du rôle).` };
+  return { role: found };
+}
+
 export default {
   data: new SlashCommandBuilder()
     .setName('config')
@@ -35,11 +46,13 @@ export default {
     .addSubcommand(sc => sc
       .setName('role')
       .setDescription('Rôle qui a accès aux commandes du bot (seul ce rôle y a accès)')
-      .addRoleOption(o => o.setName('role').setDescription('Rôle de gestion').setRequired(true)))
+      .addRoleOption(o => o.setName('role').setDescription('Rôle de gestion'))
+      .addStringOption(o => o.setName('id').setDescription("…ou l'identifiant du rôle (si le rôle n'apparaît pas dans la liste)")))
     .addSubcommand(sc => sc
       .setName('arrivee')
       .setDescription('Rôle donné automatiquement à chaque nouveau membre')
       .addRoleOption(o => o.setName('role').setDescription("Rôle d'arrivée (ex : Citoyen)"))
+      .addStringOption(o => o.setName('id').setDescription("…ou l'identifiant du rôle (si le rôle n'apparaît pas dans la liste)"))
       .addBooleanOption(o => o.setName('desactiver').setDescription("Ne plus donner de rôle à l'arrivée")))
     .addSubcommand(sc => sc
       .setName('recap')
@@ -89,14 +102,27 @@ export default {
       return interaction.reply({ content: `✅ Les récaps de fin de semaine (bilan final, classement, stock) seront postés dans ${channel}.`, ...EPHEMERAL });
     }
 
+    let warning = '';
     if (sub === 'arrivee') {
-      const role = interaction.options.getRole('role');
       if (interaction.options.getBoolean('desactiver')) setSetting(gid, 'join_roles', []);
-      else if (role) setSetting(gid, 'join_roles', [role.id]);
+      else {
+        const { role, error } = await pickRole(interaction);
+        if (error) return interaction.reply({ content: error, ...EPHEMERAL });
+        if (role) {
+          if (role.managed) return interaction.reply({ content: `❌ ${role} est le rôle d'un bot / d'une intégration : il ne peut pas être donné.`, allowedMentions: { parse: [] }, ...EPHEMERAL });
+          setSetting(gid, 'join_roles', [role.id]);
+          // Le bot ne peut donner que les rôles placés EN DESSOUS de son propre rôle
+          if (role.position >= interaction.guild.members.me.roles.highest.position) {
+            warning = `⚠️ ${role} est **au-dessus** du rôle du bot : il ne pourra pas le donner. Paramètres du serveur → Rôles → monte le rôle du bot au-dessus de ${role}.\n\n`;
+          }
+        }
+      }
     }
 
     if (sub === 'role') {
-      setSetting(gid, 'manager_role', interaction.options.getRole('role').id);
+      const { role, error } = await pickRole(interaction);
+      if (error || !role) return interaction.reply({ content: error ?? '❌ Choisis un `role` ou donne son `id`.', ...EPHEMERAL });
+      setSetting(gid, 'manager_role', role.id);
     }
 
     if (sub === 'semaine') {
@@ -127,7 +153,7 @@ export default {
 
     const s = getSettings(gid);
     return interaction.reply({
-      content: [
+      content: warning + [
         '⚙️ **Configuration**',
         `• Salon des récaps de fin de semaine : ${s.recap_channel ? `<#${s.recap_channel}>` : 'salon du tableau'}`,
         `• Rôle d'arrivée : ${s.join_roles.length ? s.join_roles.map(r => `<@&${r}>`).join(' ') : 'aucun'}`,
