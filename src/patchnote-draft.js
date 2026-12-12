@@ -42,6 +42,9 @@ export const PATCHNOTE_DRAFTS = [
       '🛡️ Tous les membres qui ont un rôle administrateur sur le serveur ont maintenant accès à toutes les commandes de gestion du bot (/joueur, /bilan, /payer, /sanction…)',
       '🎫 Ils peuvent aussi gérer les tickets et annuler les déclarations de braquage',
     ].join('\n'),
-    fixes: '',
+    fixes: [
+      '⚖️ Quand une sanction est retirée (/sanction retirer, /sanction reset ou /mod retirer-sanction), son annonce est supprimée du salon des sanctions',
+      '🎭 Le rôle sanction est enlevé (ou redescend d\'un niveau) et le bot prévient s\'il n\'a pas pu changer le rôle',
+    ].join('\n'),
   },
 ];

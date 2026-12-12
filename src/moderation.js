@@ -137,6 +137,7 @@ export function addSanction(guildId, userId, type, reason, moderatorId, duration
 export function getSanctions(guildId, userId) {
   return db.prepare('SELECT * FROM sanctions WHERE guild_id = ? AND user_id = ? ORDER BY ts DESC').all(guildId, userId);
 }
+export const getSanction = (guildId, id) => db.prepare('SELECT * FROM sanctions WHERE guild_id = ? AND id = ?').get(guildId, id);
 export function deleteSanction(guildId, id) {
   return db.prepare('SELECT * FROM sanctions WHERE guild_id = ? AND id = ?').get(guildId, id)
     && db.prepare('DELETE FROM sanctions WHERE guild_id = ? AND id = ?').run(guildId, id).changes > 0;

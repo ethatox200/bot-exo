@@ -22,14 +22,64 @@ export async function applySanctionRole(guild, userId) {
   const roles = getSettings(guild.id).sanction_roles ?? [];
   const count = getSanctions(guild.id, userId).filter(s => s.type.startsWith('rp:')).length;
   const level = Math.min(count, 3);
-  if (roles.length !== 3) return level;
-  const member = await guild.members.fetch(userId).catch(() => null);
-  if (!member) return level;
+  if (roles.length !== 3) return { level, error: null };
+  // force : rôles à jour depuis Discord (pas une copie en mémoire qui pourrait être vieille)
+  const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);
+  if (!member) return { level, error: null };
   const keep = level ? roles[level - 1] : null;
   const remove = roles.filter(r => r !== keep && member.roles.cache.has(r));
-  if (remove.length) await member.roles.remove(remove, 'Mise à jour du niveau de sanction').catch(() => {});
-  if (keep && !member.roles.cache.has(keep)) await member.roles.add(keep, `Sanction niveau ${level}`).catch(() => {});
-  return level;
+  let error = null;
+  const fail = (err) => { error = err.message; console.error('Rôle sanction :', err.message); };
+  if (remove.length) await member.roles.remove(remove, 'Mise à jour du niveau de sanction').catch(fail);
+  if (keep && !member.roles.cache.has(keep)) await member.roles.add(keep, `Sanction niveau ${level}`).catch(fail);
+  return { level, error };
+}
+
+/** Après le retrait d'une sanction interne ailleurs (/mod retirer-sanction) : rôle + annonce. Retourne un texte. */
+export async function afterSanctionRemoved(interaction, userId, sanctionId) {
+  const { level, error } = await applySanctionRole(interaction.guild, userId);
+  const removed = await deleteAnnouncements(interaction, [sanctionId]);
+  return ` → niveau de sanction **${level}**${removed ? ' · 🗑️ annonce supprimée' : ''}.${roleWarning(error)}`;
+}
+
+const roleWarning = (error) => error
+  ? `\n⚠️ Je n'ai pas pu changer les rôles sanction (${error}) : vérifie que le rôle **MBC** est au-dessus des rôles sanction et qu'il a la permission **Gérer les rôles**.`
+  : '';
+
+/** Message d'annonce de chaque sanction (pour le supprimer quand la sanction est retirée). */
+function rememberAnnouncement(gid, id, message) {
+  const all = getSettings(gid).sanction_messages ?? {};
+  all[id] = { channelId: message.channelId, messageId: message.id };
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete all[k];
+  setSetting(gid, 'sanction_messages', all);
+}
+
+/** Supprime les annonces des sanctions retirées. Retourne le nombre de messages supprimés. */
+async function deleteAnnouncements(interaction, ids) {
+  const gid = interaction.guildId;
+  const all = getSettings(gid).sanction_messages ?? {};
+  let deleted = 0;
+  let recent = null; // anciennes sanctions (avant cette mise à jour) : on cherche dans les derniers messages du salon
+  for (const id of ids) {
+    const ref = all[id];
+    let msg = null;
+    if (ref) {
+      const ch = await interaction.client.channels.fetch(ref.channelId).catch(() => null);
+      msg = await ch?.messages.fetch(ref.messageId).catch(() => null);
+    } else {
+      if (!recent) {
+        const ch = await interaction.client.channels.fetch(getSettings(gid).sanction_channel ?? '0').catch(() => null);
+        recent = await ch?.messages.fetch({ limit: 100 }).catch(() => null) ?? new Map();
+      }
+      msg = [...recent.values()].find(m => m.author.id === interaction.client.user.id
+        && m.embeds[0]?.footer?.text === `Sanction #${id}`) ?? null;
+    }
+    if (msg && await msg.delete().then(() => true, () => false)) deleted += 1;
+    delete all[id];
+  }
+  setSetting(gid, 'sanction_messages', all);
+  return deleted;
 }
 
 export default {
@@ -79,10 +129,11 @@ export default {
       if (!list.length) return interaction.reply({ content: `✅ <@${user.id}> n'a aucune sanction interne.`, allowedMentions: { parse: [] }, ...EPHEMERAL });
       const toDelete = sub === 'reset' ? list : [list[0]];
       for (const s of toDelete) deleteSanction(gid, s.id);
-      await interaction.deferReply(); // changement de rôles : peut dépasser 3 s
-      const level = await applySanctionRole(interaction.guild, user.id);
+      await interaction.deferReply(); // changement de rôles + suppression des annonces : peut dépasser 3 s
+      const { level, error } = await applySanctionRole(interaction.guild, user.id);
+      const removed = await deleteAnnouncements(interaction, toDelete.map(s => s.id));
       return interaction.editReply({
-        content: `${sub === 'reset' ? '🧹 Casier vidé' : `↩️ Sanction #${list[0].id} retirée`} pour <@${user.id}> → niveau **${level}**${level ? ` (<@&${getSettings(gid).sanction_roles?.[level - 1] ?? ''}>)` : ' (aucun rôle sanction)'}.`,
+        content: `${sub === 'reset' ? '🧹 Casier vidé' : `↩️ Sanction #${list[0].id} retirée`} pour <@${user.id}> → niveau **${level}**${level ? ` (<@&${getSettings(gid).sanction_roles?.[level - 1] ?? ''}>)` : ' (rôle sanction enlevé)'}.${removed ? `\n🗑️ ${removed} annonce(s) supprimée(s) du salon des sanctions.` : ''}${roleWarning(error)}`,
         allowedMentions: { parse: [] },
       });
     }
@@ -119,7 +170,7 @@ export default {
     const details = [amount ? `Montant : ${money(amount)}` : null, duration ? `Durée : ${duration}` : null].filter(Boolean).join(' · ');
     const id = addSanction(gid, user.id, `rp:${type}`, details ? `${reason} (${details})` : reason, interaction.user.id);
     await interaction.deferReply(EPHEMERAL); // rôles + annonce + MP : peut dépasser 3 s
-    const level = await applySanctionRole(interaction.guild, user.id); // Sanction 1 / 2 / 3
+    const { level, error } = await applySanctionRole(interaction.guild, user.id); // Sanction 1 / 2 / 3
     const levelRole = getSettings(gid).sanction_roles?.[level - 1];
 
     const embed = new EmbedBuilder()
@@ -148,6 +199,7 @@ export default {
     const channel = channelId ? await interaction.client.channels.fetch(channelId).catch(() => null) : null;
     const target = channel ?? interaction.channel;
     await target.send({ embeds: [embed], allowedMentions: { users: [user.id] }, content: `<@${user.id}>` })
+      .then(m => rememberAnnouncement(gid, id, m))
       .catch(err => console.error('Annonce sanction :', err.message));
 
     // MP au membre
@@ -157,7 +209,7 @@ export default {
       .then(() => true, () => false);
 
     return interaction.editReply({
-      content: `✅ Sanction #${id} annoncée dans ${target}${dm ? ' · 📩 membre prévenu en MP' : ' · ⚠️ MP impossible'}.${channel ? '' : '\n-# Aucun salon des sanctions configuré : annonce postée ici. Utilise `/sanction salon` pour en choisir un.'}`,
+      content: `✅ Sanction #${id} annoncée dans ${target}${dm ? ' · 📩 membre prévenu en MP' : ' · ⚠️ MP impossible'}.${channel ? '' : '\n-# Aucun salon des sanctions configuré : annonce postée ici. Utilise `/sanction salon` pour en choisir un.'}${roleWarning(error)}`,
     });
   },
 };

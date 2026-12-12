@@ -1,7 +1,8 @@
 import { SlashCommandBuilder } from 'discord.js';
 import {
-  addSanction, applyMute, deleteSanction, fmtDuration, getSanctions, modLog, sanctionDm, warn,
+  addSanction, applyMute, deleteSanction, fmtDuration, getSanction, getSanctions, modLog, sanctionDm, warn,
 } from '../moderation.js';
+import { afterSanctionRemoved } from './sanction.js';
 import { EPHEMERAL, time } from '../utils.js';
 
 const DURATIONS = [
@@ -135,8 +136,14 @@ export default {
         });
       }
       case 'retirer-sanction': {
-        const ok = deleteSanction(guild.id, interaction.options.getInteger('numero'));
-        return interaction.reply({ content: ok ? '🗑️ Sanction supprimée de l\'historique.' : '❌ Sanction introuvable.', ...EPHEMERAL });
+        const n = interaction.options.getInteger('numero');
+        const row = getSanction(guild.id, n);
+        const ok = deleteSanction(guild.id, n);
+        if (!ok) return interaction.reply({ content: '❌ Sanction introuvable.', ...EPHEMERAL });
+        if (!row.type.startsWith('rp:')) return interaction.reply({ content: '🗑️ Sanction supprimée de l\'historique.', ...EPHEMERAL });
+        // Sanction interne (/sanction) : on remet le bon rôle sanction et on supprime l'annonce
+        await interaction.deferReply(EPHEMERAL);
+        return interaction.editReply(`🗑️ Sanction #${n} supprimée pour <@${row.user_id}>${await afterSanctionRemoved(interaction, row.user_id, n)}`);
       }
     }
   },
