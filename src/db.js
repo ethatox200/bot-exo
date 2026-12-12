@@ -74,10 +74,27 @@ const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map(c => c.nam
 if (!ticketCols.includes('decision')) db.exec('ALTER TABLE tickets ADD COLUMN decision TEXT');
 if (!ticketCols.includes('rp_name')) db.exec('ALTER TABLE tickets ADD COLUMN rp_name TEXT'); // nom RP donné dans la candidature
 
-const DEFAULTS = {
-  // ⚙️ Réglages du serveur MBC par défaut (utilisés si la base est vide, ex : nouvel hébergement)
+// ⚙️ Réglages par défaut du serveur MBC uniquement (salons / rôles de CE serveur).
+// Un autre serveur démarre vierge et se configure avec /config, /tableau, /sanction salon…
+export const MBC_GUILD_ID = '1576402721324400820';
+const MBC_DEFAULTS = {
   log_channel: '1576434280161353839',
   manager_role: '1576640303207682119', // rôle qui a accès aux commandes du bot
+  recap_channel: '1576434141845520504', // salon des récaps de fin de semaine (/config recap)
+  voice: { hubId: '1576666077029728457', categoryId: '1576430622757363813' },
+  mod_roles: ['1576611597625856110', '1576609417917497485', '1576419498741731448'],
+  absence_channel: '1576432108178767983',
+  welcome: { channelId: '1576431003751288992' },
+  join_roles: ['1576425405123133590'], // Citoyen
+  recruit_roles: { give: ['1576608921550856363'], remove: ['1576425405123133590'] },
+  sanction_channel: '1576434232727830729',
+  mode_ping_role: '1576608921550856363', // ♠️ Membre : pingé quand le groupe passe en réappro / en vente (/mode)
+  sanction_roles: ['1576663305207152790', '1576663367156891811', '1576663693738119248'], // Sanction 1 / 2 / 3
+};
+
+const DEFAULTS = {
+  log_channel: null,
+  manager_role: null, // rôle qui a accès aux commandes du bot (les admins du serveur ont toujours accès)
   period_start: 0,
   max_carry: 70,            // ce qu'une personne peut porter sur elle (indicatif)
   restock_threshold: 300,   // dépôts cumulés >= X sur la fenêtre = réappro (max 70 par dépôt en jeu)
@@ -85,7 +102,7 @@ const DEFAULTS = {
   restock_window_min: 15,   // fenêtre (minutes) dans laquelle les dépôts sont additionnés
   salary_per_unit: 10,      // salaire ($) par drogue vendue
   dashboard: null,          // { channelId, messageId } du tableau de bord auto
-  recap_channel: '1576434141845520504', // salon des récaps de fin de semaine (/config recap)
+  recap_channel: null,      // salon des récaps de fin de semaine (/config recap)
   weekly: { enabled: true, day: 1, hour: 0 }, // clôture auto : jour (0=dimanche, 1=lundi...) + heure (heure du PC)
   weekly_last_close: null,  // dernière clôture auto effectuée (timestamp)
   money_check_percent: 50,  // ⚠️ si argent ramené < X % du minimum possible des ventes (0 = désactivé)
@@ -94,29 +111,29 @@ const DEFAULTS = {
   alerts_low_state: {},     // drogues actuellement en alerte stock bas
   alerts_money_done: [],    // retraits déjà signalés (argent pas ramené)
   tickets: { staffRole: null, roles: {}, categoryId: null, logChannelId: null }, // roles = { type: [roleIds] } // système de tickets
-  voice: { hubId: '1576666077029728457', categoryId: '1576430622757363813' },            // salons vocaux temporaires : { hubId, categoryId, nameTemplate, defaultLimit }
+  voice: { hubId: null, categoryId: null },            // salons vocaux temporaires : { hubId, categoryId, nameTemplate, defaultLimit }
   automod: null,            // voir AUTOMOD_DEFAULTS (moderation.js)
-  mod_roles: ['1576611597625856110', '1576609417917497485', '1576419498741731448'],          // rôles qui peuvent utiliser /mod et /automod
-  absence_channel: '1576432108178767983',  // salon où annoncer les absences
+  mod_roles: [],          // rôles qui peuvent utiliser /mod et /automod
+  absence_channel: null,  // salon où annoncer les absences
   goals: {},                // objectifs hebdo : { sales, money }
-  welcome: { channelId: '1576431003751288992' }, // { channelId, text, image }
+  welcome: { channelId: null }, // { channelId, text, image }
   weapons: null,            // suivi des armes : { words, alert_qty, alert_minutes }
   antiraid: null,           // voir ANTIRAID_DEFAULTS (antiraid.js)
-  join_roles: ['1576425405123133590'], // Citoyen         // rôles donnés automatiquement à l'arrivée sur le serveur
+  join_roles: [],          // rôles donnés automatiquement à l'arrivée sur le serveur
   audit_channel: null,      // salon du journal des actions (/journal)
   audit_readers: [],        // rôles qui lisent le journal (eux seuls peuvent le déplacer)
-  recruit_roles: { give: ['1576608921550856363'], remove: ['1576425405123133590'] }, // rôles donnés / retirés quand une candidature est acceptée
+  recruit_roles: { give: [], remove: [] }, // rôles donnés / retirés quand une candidature est acceptée
   carry_hours: 24,          // drogue prise X h avant une clôture et rendue après = déduite la semaine suivante
   stock_message: null,      // { channelId, messageId } du message de stock auto (si salon dédié)
   stock_baseline: {},       // { "Weed Pure À 99": { qty, ts } } : stock réel donné via /stock corriger
-  sanction_channel: '1576434232727830729',
-  mode_ping_role: '1576608921550856363', // ♠️ Membre : pingé quand le groupe passe en réappro / en vente (/mode)
-  sanction_roles: ['1576663305207152790', '1576663367156891811', '1576663693738119248'], // Sanction 1 / 2 / 3
+  sanction_channel: null,
+  mode_ping_role: null,     // rôle pingé quand le groupe passe en réappro / en vente (/mode)
+  sanction_roles: [],       // Sanction 1 / 2 / 3
 };
 
 export function getSettings(guildId) {
   const rows = db.prepare('SELECT key, value FROM settings WHERE guild_id = ?').all(guildId);
-  const s = { ...DEFAULTS };
+  const s = { ...DEFAULTS, ...(guildId === MBC_GUILD_ID ? MBC_DEFAULTS : {}) };
   for (const r of rows) s[r.key] = JSON.parse(r.value);
   return s;
 }
