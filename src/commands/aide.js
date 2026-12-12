@@ -53,12 +53,17 @@ const SECTIONS = [
       '`/payer membre|tous|statut|annuler` — suivi des salaires versés',
       '`/objectif` — objectifs de la semaine · `/prix` — prix de vente (vérif. argent)',
       '`/reappro lancer|periode|terminer` — déclarer / arrêter une réappro (les dépôts ne comptent pas dans les ventes)',
-      '`/patchnote publier|modifier|salon` — 📢 annoncer les nouveautés (formulaire déjà pré-rempli avec les dernières nouveautés du bot)',
-      '`/mode salon|voir|duree` — message avec tout le monde : 🟢 mode vente / 🔴 mode réappro, statut de chacun',
-      '`/mode joueur` — passer un membre en 📦 réappro ou en 🛒 vente',
       "`/ajuster ventes|salaire|argent|braquage` — modifier les stats d'un joueur (ventes, salaire, argent sale, ATM / supérette / cambriolage / go fast)",
       "`/classement retirer|remettre|fusionner|separer|liste` — retirer quelqu'un du classement, fusionner 2 noms de la même personne",
       '`/corriger` — reclasser un log · `/scan` — importer l\'historique · `/nouvelle-periode` — clôture manuelle',
+    ],
+  },
+  {
+    title: '🛒 Mode vente / réappro & 📢 annonces', level: 'gestion',
+    lines: [
+      '`/mode salon|voir|duree` — message avec tout le monde : 🟢 mode vente / 🔴 mode réappro, statut de chacun',
+      '`/mode joueur` — passer un membre en 📦 réappro ou en 🛒 vente',
+      '`/patchnote publier|modifier|salon` — 📢 annoncer les nouveautés (formulaire déjà pré-rempli avec les dernières nouveautés du bot)',
     ],
   },
   {
@@ -121,6 +126,18 @@ function levelsOf(member, guildId) {
   };
 }
 
+/** Discord refuse un champ de plus de 1024 caractères : une partie trop longue est coupée en plusieurs champs. */
+function fieldsOf(sec) {
+  const fields = [];
+  let cur = '';
+  for (const line of sec.lines) {
+    if (cur && cur.length + line.length + 1 > 1024) { fields.push(cur); cur = ''; }
+    cur += (cur ? '\n' : '') + line.slice(0, 1024);
+  }
+  if (cur) fields.push(cur);
+  return fields.map((value, i) => ({ name: i ? `${sec.title} (suite)` : sec.title, value }));
+}
+
 export default {
   data: new SlashCommandBuilder()
     .setName('aide')
@@ -134,7 +151,7 @@ export default {
       .setAuthor({ name: interaction.guild.name, iconURL: interaction.guild.iconURL() ?? undefined })
       .setTitle('❓ Aide — tes commandes')
       .setDescription(levels.gestion ? 'Tu as accès à **toutes** les commandes du bot.' : 'Voici les commandes auxquelles **tu** as accès.')
-      .addFields(visible.map(sec => ({ name: sec.title, value: sec.lines.join('\n') })))
+      .addFields(visible.flatMap(sec => fieldsOf(sec)))
       .setFooter({ text: 'Tape / puis le nom de la commande pour voir ses options' });
     return interaction.reply({ embeds: [embed], ...EPHEMERAL });
   },

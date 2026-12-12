@@ -45,6 +45,7 @@ export const PATCHNOTE_DRAFTS = [
     fixes: [
       '⚖️ Quand une sanction est retirée (/sanction retirer, /sanction reset ou /mod retirer-sanction), son annonce est supprimée du salon des sanctions',
       '🎭 Le rôle sanction est enlevé (ou redescend d\'un niveau) et le bot prévient s\'il n\'a pas pu changer le rôle',
+      '❓ /aide remarche pour le staff',
     ].join('\n'),
   },
 ];
