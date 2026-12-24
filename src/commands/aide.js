@@ -69,7 +69,7 @@ const SECTIONS = [
   {
     title: '📦 Stock & alertes', level: 'gestion',
     lines: [
-      "`/stock voir|inventaire|corriger|salon` — stock du coffre (`inventaire` = tout remettre à jour d'un coup)",
+      "`/stock voir|inventaire|corriger|salon` — stock du coffre (`inventaire` = tout remettre à jour d'un coup · option `coffre` si plusieurs coffres)",
       '`/armes qui-a-quoi|joueur|alerte|mots` — suivi des armes du coffre',
       '`/alertes` — stock bas, gros retraits, argent pas ramené, inactivité · `/alertes inactifs` — liste',
     ],
@@ -95,6 +95,7 @@ const SECTIONS = [
     title: '⚙️ Configuration', level: 'gestion',
     lines: [
       '`/config` — salon des logs, seuils, salaire, semaine, rôle d\'accès, rôle d\'arrivée',
+      '`/config coffre-ajouter|coffre-retirer` — 📦 plusieurs salons de logs (un coffre = un stock, ventes comptées partout)',
       '`/tableau` · `/stock salon` — messages auto-mis à jour',
       '`/ticket config|categorie|roles|roles-tous|recrutement-roles|panneau`',
       '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil',

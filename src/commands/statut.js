@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits as P } from 'discord.js';
 import { statSync } from 'node:fs';
-import { db, getSettings } from '../db.js';
+import { db, getCoffres, lastEventId } from '../db.js';
 import { health } from '../health.js';
 import { EPHEMERAL, fmt, time } from '../utils.js';
 
@@ -13,20 +13,24 @@ export default {
 
   async execute(interaction) {
     const gid = interaction.guildId;
-    const s = getSettings(gid);
     await interaction.deferReply(EPHEMERAL);
 
-    // Salon des logs : lisible ?
-    const channel = s.log_channel ? await interaction.client.channels.fetch(s.log_channel).catch(() => null) : null;
-    const canRead = !!channel?.permissionsFor?.(interaction.guild.members.me)?.has([P.ViewChannel, P.ReadMessageHistory]);
-
-    // Comparaison : dernier message du salon vs dernier log enregistré
-    const lastMsg = canRead ? (await channel.messages.fetch({ limit: 1 }).catch(() => null))?.first() : null;
-    const lastEvent = db.prepare('SELECT ts FROM events WHERE guild_id = ? ORDER BY ts DESC LIMIT 1').get(gid);
+    // 📦 Chaque salon de logs (coffre) : lisible ? à jour (dernier message du salon vs dernier log enregistré) ?
+    const coffres = getCoffres(gid);
+    const checks = [];
+    for (const coffre of coffres) {
+      const channel = await interaction.client.channels.fetch(coffre.id).catch(() => null);
+      const readable = !!channel?.permissionsFor?.(interaction.guild.members.me)?.has([P.ViewChannel, P.ReadMessageHistory]);
+      const lastMsg = readable ? (await channel.messages.fetch({ limit: 1 }).catch(() => null))?.first() : null;
+      const lastId = lastEventId(gid, coffre);
+      const lastEvent = lastId ? db.prepare('SELECT MAX(ts) AS ts FROM events WHERE message_id = ? OR message_id LIKE ?').get(lastId, `${lastId}#%`) : null;
+      checks.push({ coffre, readable, upToDate: !lastMsg || !lastEvent?.ts || lastEvent.ts >= lastMsg.createdTimestamp - 5000 });
+    }
+    const canRead = coffres.length > 0 && checks.every(c => c.readable);
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
     const today = db.prepare('SELECT COUNT(*) AS n FROM events WHERE guild_id = ? AND ts >= ?').get(gid, dayStart.getTime()).n;
     const total = db.prepare('SELECT COUNT(*) AS n FROM events WHERE guild_id = ?').get(gid).n;
-    const upToDate = !lastMsg || !lastEvent || lastEvent.ts >= lastMsg.createdTimestamp - 5000;
+    const upToDate = checks.every(c => c.upToDate);
     let dbSize = '?';
     try { dbSize = `${(statSync('data/mbc.db').size / 1024).toFixed(0)} Ko`; } catch { /* rien */ }
 
@@ -43,8 +47,12 @@ export default {
         {
           name: '📥 Lecture des logs du coffre',
           value: [
-            `${ok(!!s.log_channel)} Salon configuré : ${s.log_channel ? `<#${s.log_channel}>` : '**aucun** (`/config salon`)'}`,
-            `${ok(canRead)} Le bot peut lire le salon`,
+            ...(coffres.length <= 1
+              ? [
+                `${ok(coffres.length > 0)} Salon configuré : ${coffres.length ? `<#${coffres[0].id}>` : '**aucun** (`/config salon`)'}`,
+                `${ok(canRead)} Le bot peut lire le salon`,
+              ]
+              : checks.map(c => `${ok(c.readable && c.upToDate)} **${c.coffre.name}** : <#${c.coffre.id}>${c.readable ? '' : ' — **illisible** (permissions)'}`)),
             `${ok(upToDate)} ${upToDate ? 'À jour : le dernier log du salon est enregistré' : 'Des logs récents ne sont pas encore enregistrés (ils seront rattrapés sous 2 min)'}`,
             `📊 **${fmt(today)}** actions aujourd'hui · **${fmt(total)}** au total`,
             `🕒 Dernier log lu en direct : ${health.lastLiveLog ? time(health.lastLiveLog, 'R') : '*aucun depuis le démarrage*'}`,

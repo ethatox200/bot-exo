@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { db, getSettings, lastEventId } from './db.js';
+import { db, getCoffres, lastEventId } from './db.js';
 import { recordMessage } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { onNewLog } from './alerts.js';
@@ -13,11 +13,10 @@ import { logSystem } from './audit.js';
  * (Pas d'alertes sur ces logs : ce sont des événements passés.)
  */
 export async function catchUpLogs(client) {
-  for (const guild of client.guilds.cache.values()) {
-    const s = getSettings(guild.id);
-    const after0 = lastEventId(guild.id);
-    if (!s.log_channel || !after0) continue; // jamais scanné : utiliser /scan
-    const channel = await client.channels.fetch(s.log_channel).catch(() => null);
+  for (const guild of client.guilds.cache.values()) for (const coffre of getCoffres(guild.id)) { // 📦 chaque salon de logs
+    const after0 = lastEventId(guild.id, coffre);
+    if (!after0) continue; // jamais scanné : utiliser /scan
+    const channel = await client.channels.fetch(coffre.id).catch(() => null);
     if (!channel) continue;
 
     let after = after0;
@@ -41,7 +40,7 @@ export async function catchUpLogs(client) {
     }
     health.catchUpRecovered += added;
     if (added) {
-      console.log(`🔄 Rattrapage "${guild.name}" : ${added} log(s) récupéré(s)`);
+      console.log(`🔄 Rattrapage "${guild.name}" (${coffre.name}) : ${added} log(s) récupéré(s)`);
       scheduleDashboardUpdate(client, guild.id);
     }
   }
@@ -78,20 +77,21 @@ async function rescan(client, guild, channel, { since = 0, maxMessages = 100 } =
 }
 
 /** 🚨 Le bot peut-il encore lire le salon des logs ? Prévient le staff une fois si ce n'est plus le cas. */
-async function checkLogChannel(client, guild) {
-  const s = getSettings(guild.id);
-  if (!s.log_channel) return null;
-  const channel = await client.channels.fetch(s.log_channel).catch(() => null);
+const readable = new Map(); // salon -> lisible ? (pour ne prévenir qu'une fois par salon)
+async function checkLogChannel(client, guild, coffre) {
+  const channel = await client.channels.fetch(coffre.id).catch(() => null);
   const perms = channel?.permissionsFor?.(guild.members.me);
   const ok = !!channel && !!perms?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]);
-  if (ok !== health.logChannelOk) {
+  const before = readable.get(coffre.id) ?? null;
+  readable.set(coffre.id, ok);
+  health.logChannelOk = [...readable.values()].every(Boolean);
+  if (ok !== before) {
     if (!ok) {
       console.error('🚨 Salon des logs illisible');
-      logSystem(client, guild.id, `🚨 **Le bot ne peut plus lire le salon des logs du coffre** (<#${s.log_channel}>) : salon supprimé ou permissions retirées.\nAucune vente / stock / alerte ne sera comptée tant que ce n'est pas réglé. Rends au rôle **MBC** : *Voir le salon* + *Voir les anciens messages*.`, 0xe74c3c).catch(() => {});
-    } else if (health.logChannelOk === false) {
-      logSystem(client, guild.id, '✅ Le bot peut de nouveau lire le salon des logs. Les logs manqués vont être rattrapés automatiquement.', 0x2ecc71).catch(() => {});
+      logSystem(client, guild.id, `🚨 **Le bot ne peut plus lire le salon des logs du coffre** « ${coffre.name} » (<#${coffre.id}>) : salon supprimé ou permissions retirées.\nAucune vente / stock / alerte ne sera comptée tant que ce n'est pas réglé. Rends au rôle **MBC** : *Voir le salon* + *Voir les anciens messages*.`, 0xe74c3c).catch(() => {});
+    } else if (before === false) {
+      logSystem(client, guild.id, `✅ Le bot peut de nouveau lire le salon des logs « ${coffre.name} ». Les logs manqués vont être rattrapés automatiquement.`, 0x2ecc71).catch(() => {});
     }
-    health.logChannelOk = ok;
   }
   return ok ? channel : null;
 }
@@ -107,8 +107,8 @@ export function startLogWatchdog(client) {
   let ticks = 0;
   const tick = async () => {
     const deep = ticks++ % 30 === 0; // 30 x 2 min = 1 h (et une fois au démarrage)
-    for (const guild of client.guilds.cache.values()) {
-      const channel = await checkLogChannel(client, guild);
+    for (const guild of client.guilds.cache.values()) for (const coffre of getCoffres(guild.id)) { // 📦 chaque salon de logs
+      const channel = await checkLogChannel(client, guild, coffre);
       if (!channel) continue;
       try {
         const added = deep

@@ -67,6 +67,7 @@ export function recordMessage(message) {
     const event = {
       message_id: i === 0 ? message.id : `${message.id}#${i}`,
       guild_id: message.guildId,
+      channel_id: message.channelId, // 📦 coffre d'où vient l'action
       ts: message.createdTimestamp + i, // garde l'ordre des actions du message
       ...parsed,
     };

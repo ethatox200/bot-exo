@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { computeStats } from './stats.js';
-import { getSettings, setSetting } from './db.js';
+import { coffreKey, getCoffres, getSettings, setSetting } from './db.js';
 import { fmt, money, time } from './utils.js';
 import { nextBoundary } from './weekly.js';
 import { buildStockEmbed } from './stock.js';
@@ -114,7 +114,12 @@ async function editTracked(client, guildId, key, embeds) {
 
 async function updateDashboard(client, guildId) {
   // L'un qui plante ne doit pas bloquer l'autre
-  await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]).catch(err => console.error('Stock auto :', err.message));
+  // 📦 Un message de stock par coffre (salon de stock choisi avec /stock salon)
+  const coffres = getCoffres(guildId);
+  if (!coffres.length) await editTracked(client, guildId, 'stock_message', [buildStockEmbed(guildId)]).catch(err => console.error('Stock auto :', err.message));
+  for (const c of coffres) {
+    await editTracked(client, guildId, coffreKey('stock_message', c), [buildStockEmbed(guildId, c)]).catch(err => console.error(`Stock auto (${c.name}) :`, err.message));
+  }
   await updateModeMessage(client, guildId).catch(err => console.error('Statut vente/réappro :', err.message));
   await editTracked(client, guildId, 'dashboard', dashboardEmbeds(guildId));
 }

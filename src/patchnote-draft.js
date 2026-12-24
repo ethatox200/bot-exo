@@ -48,4 +48,21 @@ export const PATCHNOTE_DRAFTS = [
       '❓ /aide remarche pour le staff',
     ].join('\n'),
   },
+  {
+    id: '2026-12-24-plusieurs-coffres',
+    title: '📦 Plusieurs coffres, plusieurs salons de logs',
+    news: [
+      '📦 Le bot peut lire plusieurs salons de logs en même temps : un salon = un coffre',
+      '➕ /config coffre-ajouter : ajoute un salon de logs avec son nom (ex : Labo, Entrepôt) · /config coffre-retirer pour l\'enlever',
+      '💊 Les ventes de drogue et les salaires comptent TOUS les salons de logs ensemble',
+      '🗃️ Chaque coffre a son propre stock : /stock salon coffre:… pour l\'afficher dans son propre salon, mis à jour à chaque log',
+      '🔎 /stock voir : le total de tous les coffres, ou un seul coffre avec l\'option coffre',
+    ].join('\n'),
+    changes: [
+      '✏️ /stock inventaire, corriger et annuler : option coffre pour choisir quel stock modifier',
+      '🔄 /scan, le rattrapage au démarrage et le filet de sécurité relisent tous les salons de logs',
+      '🩺 /statut et /config voir affichent chaque coffre et son salon de stock',
+    ].join('\n'),
+    fixes: '',
+  },
 ];

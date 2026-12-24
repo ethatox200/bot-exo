@@ -1,6 +1,6 @@
 import { Client, GatewayIntentBits, Events } from 'discord.js';
 import { commands } from './commands/index.js';
-import { getSettings } from './db.js';
+import { getSettings, isLogChannel } from './db.js';
 import { recordMessage, unparsedActionLines } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { startWeeklyScheduler } from './weekly.js';
@@ -109,7 +109,7 @@ client.on(Events.MessageCreate, async (message) => {
   if (await keepModeChannelClean(message).catch(() => false)) return;
   // 🛡️ Modération automatique (ignore bots, webhooks = logs du coffre, staff)
   if (await automodCheck(message).catch(err => { console.error('Automod :', err.message); return false; })) return;
-  if (message.channelId !== getSettings(message.guildId).log_channel) return;
+  if (!isLogChannel(message.guildId, message.channelId)) return; // 📦 n'importe quel salon de logs (coffre)
   warnUnknownLines(message);
   const events = recordMessage(message);
   if (!events.length) return;
@@ -125,7 +125,7 @@ client.on(Events.MessageCreate, async (message) => {
 // Le jeu peut ajouter des actions à un message déjà posté (embeds regroupés) : on relit le message modifié
 client.on(Events.MessageUpdate, async (_old, message) => {
   if (message.partial) message = await message.fetch().catch(() => null);
-  if (!message?.guildId || message.channelId !== getSettings(message.guildId).log_channel) return;
+  if (!message?.guildId || !isLogChannel(message.guildId, message.channelId)) return;
   const events = recordMessage(message);
   if (!events.length) return;
   scheduleDashboardUpdate(client, message.guildId);
@@ -212,7 +212,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
   }
 
   // Formulaire /stock inventaire (réservé à la gestion)
-  if (interaction.isModalSubmit() && interaction.customId === 'stock:inventory') {
+  if (interaction.isModalSubmit() && (interaction.customId === 'stock:inventory' || interaction.customId.startsWith('stock:inventory:'))) {
     if (!hasAccess(interaction)) return interaction.reply({ content: '⛔ Tu n\'as pas accès à cette commande.', ...EPHEMERAL });
     return handleStockInventory(interaction)
       .then(() => logAction(client, interaction.guildId, interaction.user, 'a mis à jour **tout l\'inventaire du coffre** (`/stock inventaire`)', 0xe74c3c))

@@ -72,6 +72,9 @@ db.exec(`
 // Migrations (colonnes ajoutées après coup)
 const ticketCols = db.prepare('PRAGMA table_info(tickets)').all().map(c => c.name);
 if (!ticketCols.includes('decision')) db.exec('ALTER TABLE tickets ADD COLUMN decision TEXT');
+const eventCols = db.prepare('PRAGMA table_info(events)').all().map(c => c.name);
+// 📦 Salon d'où vient chaque action (plusieurs coffres). NULL = anciens logs = coffre principal (log_channel)
+if (!eventCols.includes('channel_id')) db.exec('ALTER TABLE events ADD COLUMN channel_id TEXT');
 if (!ticketCols.includes('rp_name')) db.exec('ALTER TABLE tickets ADD COLUMN rp_name TEXT'); // nom RP donné dans la candidature
 
 // ⚙️ Réglages par défaut du serveur MBC uniquement (salons / rôles de CE serveur).
@@ -93,7 +96,9 @@ const MBC_DEFAULTS = {
 };
 
 const DEFAULTS = {
-  log_channel: null,
+  log_channel: null,         // coffre principal (logs + stock : stock_baseline / stock_message)
+  log_channel_name: null,    // nom affiché du coffre principal
+  extra_log_channels: [],    // autres coffres : [{ id, name }] (stock : stock_baseline@<id> / stock_message@<id>)
   manager_role: null, // rôle qui a accès aux commandes du bot (les admins du serveur ont toujours accès)
   period_start: 0,
   max_carry: 70,            // ce qu'une personne peut porter sur elle (indicatif)
@@ -148,9 +153,9 @@ export function setSetting(guildId, key, value) {
 /** Retourne true si l'événement est nouveau. */
 export function insertEvent(e) {
   const res = db.prepare(`
-    INSERT OR IGNORE INTO events (message_id, guild_id, ts, player, action, qty, item)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(e.message_id, e.guild_id, e.ts, e.player, e.action, e.qty, e.item);
+    INSERT OR IGNORE INTO events (message_id, guild_id, ts, player, action, qty, item, channel_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(e.message_id, e.guild_id, e.ts, e.player, e.action, e.qty, e.item, e.channel_id ?? null);
   return res.changes > 0;
 }
 
@@ -185,8 +190,43 @@ export function allItems(guildId) {
   return db.prepare('SELECT DISTINCT item FROM events WHERE guild_id = ? ORDER BY item').all(guildId).map(r => r.item);
 }
 
-export function lastEventId(guildId) {
-  const id = db.prepare('SELECT message_id FROM events WHERE guild_id = ? ORDER BY ts DESC LIMIT 1').get(guildId)?.message_id;
+// ─── 📦 Coffres (un salon de logs = un coffre = un stock) ───
+/** Tous les coffres : le principal (log_channel) puis les autres. [{ id, name, main }] */
+export function getCoffres(guildId) {
+  const s = getSettings(guildId);
+  const list = [];
+  if (s.log_channel) list.push({ id: s.log_channel, name: s.log_channel_name || 'Coffre principal', main: true });
+  for (const c of s.extra_log_channels ?? []) if (c.id !== s.log_channel) list.push({ id: c.id, name: c.name, main: false });
+  return list;
+}
+/** Coffre par identifiant de salon ou par nom (autocomplétion de l'option `coffre`). */
+export function findCoffre(guildId, value) {
+  if (!value) return null;
+  const v = String(value).trim().toLowerCase();
+  return getCoffres(guildId).find(c => c.id === v.replace(/\D/g, '') || c.name.toLowerCase() === v) ?? null;
+}
+/** Suggestions pour une option `coffre` (25 max). */
+export function coffreChoices(guildId, query = '', { extraOnly = false } = {}) {
+  const q = query.toLowerCase();
+  return getCoffres(guildId).filter(c => (!extraOnly || !c.main) && c.name.toLowerCase().includes(q)).slice(0, 25)
+    .map(c => ({ name: `${c.name}${c.main ? ' (principal)' : ''}`.slice(0, 100), value: c.id }));
+}
+export const isLogChannel = (guildId, channelId) => getCoffres(guildId).some(c => c.id === channelId);
+/** Clé de réglage propre à un coffre : "stock_baseline" (principal) / "stock_baseline@<id>" (autres). */
+export const coffreKey = (key, coffre) => (coffre && !coffre.main ? `${key}@${coffre.id}` : key);
+
+/** Actions d'un seul coffre (les anciens logs sans salon comptent pour le coffre principal). */
+export function getCoffreEvents(guildId, coffre) {
+  return coffre.main
+    ? db.prepare('SELECT * FROM events WHERE guild_id = ? AND (channel_id = ? OR channel_id IS NULL) ORDER BY ts, message_id').all(guildId, coffre.id)
+    : db.prepare('SELECT * FROM events WHERE guild_id = ? AND channel_id = ? ORDER BY ts, message_id').all(guildId, coffre.id);
+}
+
+export function lastEventId(guildId, coffre = null) {
+  const sql = !coffre ? 'SELECT message_id FROM events WHERE guild_id = ? ORDER BY ts DESC LIMIT 1'
+    : coffre.main ? 'SELECT message_id FROM events WHERE guild_id = ? AND (channel_id = ? OR channel_id IS NULL) ORDER BY ts DESC LIMIT 1'
+      : 'SELECT message_id FROM events WHERE guild_id = ? AND channel_id = ? ORDER BY ts DESC LIMIT 1';
+  const id = (coffre ? db.prepare(sql).get(guildId, coffre.id) : db.prepare(sql).get(guildId))?.message_id;
   return id ? id.split('#')[0] : null; // "123#1" -> id du message Discord
 }
 

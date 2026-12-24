@@ -1,7 +1,32 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
-import { getSettings, setSetting } from '../db.js';
+import { coffreChoices, coffreKey, findCoffre, getCoffres, getSettings, setSetting } from '../db.js';
 import { EPHEMERAL, resolvePostChannel, time } from '../utils.js';
 import { DAYS, lastBoundary, nextBoundary } from '../weekly.js';
+
+/** Salon de logs donné par l'option `salon` ou par son identifiant (option `id`) : { channel } ou { error }. */
+async function pickLogChannel(interaction) {
+  const rawId = interaction.options.getString('id')?.replace(/\D/g, '');
+  const channel = interaction.options.getChannel('salon')
+    ?? (rawId ? await interaction.client.channels.fetch(rawId).catch(() => null) : null);
+  if (!channel) {
+    return {
+      error: rawId
+        ? `❌ Le bot ne trouve pas le salon \`${rawId}\`. Il n'y a probablement pas accès : donne au rôle **MBC** la permission **Voir le salon**, puis réessaie.`
+        : '❌ Choisis un `salon` ou donne son `id`.',
+    };
+  }
+  if (channel.guildId !== interaction.guildId || !channel.isTextBased()) return { error: '❌ Ce salon n\'est pas un salon texte de ce serveur.' };
+  return { channel };
+}
+
+/** Permissions de lecture manquantes au bot dans un salon de logs. */
+function missingReadPerms(interaction, channel) {
+  const perms = channel.permissionsFor(interaction.guild.members.me);
+  return [
+    [PermissionFlagsBits.ViewChannel, 'Voir le salon'],
+    [PermissionFlagsBits.ReadMessageHistory, 'Voir les anciens messages'],
+  ].filter(([flag]) => !perms?.has(flag)).map(([, label]) => `**${label}**`);
+}
 
 /** Rôle donné par l'option `role` ou par son identifiant (option `id`). */
 async function pickRole(interaction) {
@@ -24,7 +49,20 @@ export default {
       .addChannelOption(o => o.setName('salon').setDescription('Salon des logs')
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice,
           ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread))
+      .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon (clic droit → Copier l\'identifiant)'))
+      .addStringOption(o => o.setName('nom').setDescription('Nom du coffre (si tu as plusieurs salons de logs, ex : Coffre labo)').setMaxLength(50)))
+    .addSubcommand(sc => sc
+      .setName('coffre-ajouter')
+      .setDescription('📦 Ajoute un autre salon de logs (un autre coffre, avec son propre stock)')
+      .addStringOption(o => o.setName('nom').setDescription('Nom du coffre (ex : Coffre 2, Labo, Entrepôt)').setRequired(true).setMaxLength(50))
+      .addChannelOption(o => o.setName('salon').setDescription('Salon des logs de ce coffre')
+        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice,
+          ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread))
       .addStringOption(o => o.setName('id').setDescription('…ou l\'identifiant du salon (clic droit → Copier l\'identifiant)')))
+    .addSubcommand(sc => sc
+      .setName('coffre-retirer')
+      .setDescription('📦 Le bot ne lit plus ce salon de logs (les ventes déjà comptées restent)')
+      .addStringOption(o => o.setName('coffre').setDescription('Coffre à retirer').setRequired(true).setAutocomplete(true)))
     .addSubcommand(sc => sc
       .setName('seuils')
       .setDescription('Règle la détection des réappros')
@@ -61,31 +99,66 @@ export default {
       .addStringOption(o => o.setName('id').setDescription("…ou l'identifiant du salon")))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche la configuration actuelle')),
 
+  async autocomplete(interaction) {
+    const focused = interaction.options.getFocused(true);
+    if (focused.name !== 'coffre') return interaction.respond([]);
+    return interaction.respond(coffreChoices(interaction.guildId, focused.value, { extraOnly: true }));
+  },
+
   async execute(interaction) {
     const gid = interaction.guildId;
     const sub = interaction.options.getSubcommand();
 
+    // 📦 Autre coffre : un salon de logs en plus, avec son propre stock
+    if (sub === 'coffre-ajouter') {
+      const { channel, error } = await pickLogChannel(interaction);
+      if (error) return interaction.reply({ content: error, ...EPHEMERAL });
+      const name = interaction.options.getString('nom').trim();
+      const s = getSettings(gid);
+      if (!s.log_channel) {
+        return interaction.reply({ content: '❌ Définis d\'abord le salon des logs principal avec `/config salon`, puis ajoute les autres coffres.', ...EPHEMERAL });
+      }
+      if (channel.id === s.log_channel) {
+        setSetting(gid, 'log_channel_name', name);
+        return interaction.reply({ content: `✅ ${channel} est déjà le coffre principal : il s'appelle maintenant **${name}**.`, ...EPHEMERAL });
+      }
+      const sameName = getCoffres(gid).find(c => c.id !== channel.id && c.name.toLowerCase() === name.toLowerCase());
+      if (sameName) return interaction.reply({ content: `❌ Le coffre **${sameName.name}** (<#${sameName.id}>) porte déjà ce nom.`, ...EPHEMERAL });
+      const extras = (s.extra_log_channels ?? []).filter(c => c.id !== channel.id);
+      const renamed = extras.length !== (s.extra_log_channels ?? []).length;
+      if (!renamed && extras.length >= 20) return interaction.reply({ content: '❌ 20 coffres en plus maximum.', ...EPHEMERAL });
+      setSetting(gid, 'extra_log_channels', [...extras, { id: channel.id, name }]);
+      const missing = missingReadPerms(interaction, channel);
+      return interaction.reply({
+        content: [
+          renamed ? `✅ Coffre renommé : **${name}** (${channel}).` : `✅ Coffre **${name}** ajouté : le bot lit maintenant aussi ${channel}.`,
+          missing.length ? `⚠️ Mais le bot n'y a pas accès. Il lui manque : ${missing.join(', ')}.\n→ Modifier le salon/la catégorie → Permissions → ajoute le rôle **MBC** et coche ces cases.` : '',
+          '• Les ventes et les salaires comptent **tous** les salons de logs ensemble.',
+          `• Ce coffre a son propre stock : \`/stock salon coffre:${name}\` pour l'afficher dans un salon.`,
+          '• `/scan` pour importer l\'historique de ce salon.',
+        ].filter(Boolean).join('\n'),
+        ...EPHEMERAL,
+      });
+    }
+
+    if (sub === 'coffre-retirer') {
+      const coffre = findCoffre(gid, interaction.options.getString('coffre'));
+      if (!coffre) return interaction.reply({ content: '❌ Coffre introuvable. Voir la liste : `/config voir`.', ...EPHEMERAL });
+      if (coffre.main) return interaction.reply({ content: '❌ C\'est le coffre principal : change-le avec `/config salon`.', ...EPHEMERAL });
+      setSetting(gid, 'extra_log_channels', (getSettings(gid).extra_log_channels ?? []).filter(c => c.id !== coffre.id));
+      return interaction.reply({ content: `✅ Le bot ne lit plus <#${coffre.id}> (**${coffre.name}**). Les ventes déjà comptées restent.`, ...EPHEMERAL });
+    }
+
     if (sub === 'salon') {
-      const rawId = interaction.options.getString('id')?.replace(/\D/g, '');
-      const channel = interaction.options.getChannel('salon')
-        ?? (rawId ? await interaction.client.channels.fetch(rawId).catch(() => null) : null);
-      if (!channel) {
-        return interaction.reply({
-          content: rawId
-            ? `❌ Le bot ne trouve pas le salon \`${rawId}\`. Il n'y a probablement pas accès : donne au rôle **MBC** la permission **Voir le salon**, puis réessaie.`
-            : '❌ Choisis un `salon` ou donne son `id`.',
-          ...EPHEMERAL,
-        });
-      }
-      if (channel.guildId !== gid || !channel.isTextBased()) {
-        return interaction.reply({ content: '❌ Ce salon n\'est pas un salon texte de ce serveur.', ...EPHEMERAL });
-      }
+      const { channel, error } = await pickLogChannel(interaction);
+      if (error) return interaction.reply({ content: error, ...EPHEMERAL });
       setSetting(gid, 'log_channel', channel.id);
-      const perms = channel.permissionsFor(interaction.guild.members.me);
-      const missing = [
-        [PermissionFlagsBits.ViewChannel, 'Voir le salon'],
-        [PermissionFlagsBits.ReadMessageHistory, 'Voir les anciens messages'],
-      ].filter(([flag]) => !perms?.has(flag)).map(([, label]) => `**${label}**`);
+      const name = interaction.options.getString('nom')?.trim();
+      if (name) setSetting(gid, 'log_channel_name', name);
+      // Le nouveau salon principal ne doit pas être aussi dans les autres coffres (il serait compté deux fois)
+      const extras = getSettings(gid).extra_log_channels ?? [];
+      if (extras.some(c => c.id === channel.id)) setSetting(gid, 'extra_log_channels', extras.filter(c => c.id !== channel.id));
+      const missing = missingReadPerms(interaction, channel);
       if (missing.length) {
         return interaction.reply({
           content: `⚠️ Salon enregistré (${channel}), mais le bot n'y a pas accès.\nIl lui manque : ${missing.join(', ')}.\n→ Modifier le salon/la catégorie → Permissions → ajoute le rôle **MBC** et coche ces cases.`,
@@ -159,6 +232,10 @@ export default {
         `• Rôle d'arrivée : ${s.join_roles.length ? s.join_roles.map(r => `<@&${r}>`).join(' ') : 'aucun'}`,
         `• Rôle de gestion : ${s.manager_role ? `<@&${s.manager_role}>` : 'admins seulement'}`,
         `• Salon des logs : ${s.log_channel ? `<#${s.log_channel}>` : '❌ non défini (`/config salon`)'}`,
+        ...(getCoffres(gid).length > 1 ? [
+          `• 📦 **${getCoffres(gid).length} coffres** (ventes et salaires : tous ensemble · stock : chacun le sien) :`,
+          ...getCoffres(gid).map(c => `  ↳ **${c.name}** : <#${c.id}> · stock : ${s[coffreKey('stock_message', c)] ? `<#${s[coffreKey('stock_message', c)].channelId}>` : '`/stock salon`'}`),
+        ] : []),
         `• Max par personne : **${s.max_carry}**`,
         `• Réappro : **${s.restock_threshold}** déposés par une personne, ou **${s.restock_global_threshold}** par tout le monde (même drogue, pauses < **${s.restock_window_min} min**)`,
         `• Salaire : **${s.salary_per_unit} $** par drogue vendue`,

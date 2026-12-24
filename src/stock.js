@@ -1,5 +1,5 @@
 import { EmbedBuilder } from 'discord.js';
-import { getEvents, getSettings } from './db.js';
+import { coffreKey, getCoffreEvents, getCoffres, getEvents, getSettings } from './db.js';
 import { classify, drugName } from './parser.js';
 import { fmt, money } from './utils.js';
 import { getWeaponConfig, weaponKind } from './weapons.js';
@@ -43,15 +43,23 @@ export const baseItemName = (item) => item.replace(/\s*\([A-Z0-9]{5,}\)\s*$/i, '
  * Le stock ne descend jamais sous 0 : retirer un item inconnu ne change rien,
  * le remettre le fait apparaître (+X), puis on corrige la quantité.
  */
-export function rawStock(guildId) {
+export function rawStock(guildId, coffre = null) {
+  const coffres = getCoffres(guildId);
+  // 📦 Plusieurs coffres et aucun précisé : total de tous les coffres
+  if (!coffre && coffres.length > 1) {
+    const total = new Map();
+    for (const c of coffres) for (const [item, q] of rawStock(guildId, c)) total.set(item, (total.get(item) ?? 0) + q);
+    return total;
+  }
+  coffre ??= coffres[0] ?? null;
   // Les armes numérotées ("Pistolet SNS (13K8NDVCZJ6)") sont comptées par nom, sans le numéro
   const base = {};
-  for (const [item, b] of Object.entries(getSettings(guildId).stock_baseline ?? {})) {
+  for (const [item, b] of Object.entries(getSettings(guildId)[coffreKey('stock_baseline', coffre)] ?? {})) {
     const key = baseItemName(item);
     base[key] = base[key] && base[key].ts === b.ts ? { qty: base[key].qty + b.qty, ts: b.ts } : b;
   }
   const stock = new Map(Object.entries(base).map(([item, b]) => [item, b.qty]));
-  for (const e of getEvents(guildId, 0)) {
+  for (const e of coffre ? getCoffreEvents(guildId, coffre) : getEvents(guildId, 0)) {
     if (e.override === 'ignorer') continue;
     const key = baseItemName(e.item);
     const b = base[key];
@@ -65,10 +73,13 @@ export function rawStock(guildId) {
 }
 
 /** Regroupe le stock : argent sale, drogues (par pureté), armes, autres items. */
-export function computeStock(guildId) {
-  const base = getSettings(guildId).stock_baseline ?? {};
+export function computeStock(guildId, coffre = null) {
+  const s = getSettings(guildId);
+  const coffres = getCoffres(guildId);
+  const calibrated = coffre ? Object.keys(s[coffreKey('stock_baseline', coffre)] ?? {}).length > 0
+    : coffres.length ? coffres.some(c => Object.keys(s[coffreKey('stock_baseline', c)] ?? {}).length) : Object.keys(s.stock_baseline ?? {}).length > 0;
   const { words } = getWeaponConfig(guildId);
-  const stock = rawStock(guildId);
+  const stock = rawStock(guildId, coffre);
 
   let cash = 0;
   const drugs = new Map();
@@ -109,14 +120,18 @@ export function computeStock(guildId) {
     heistAll: [...heist].map(([name, qty]) => ({ name, qty })),
     clothes: sorted(clothes),
     others: sorted(others),
-    calibrated: Object.keys(base).length > 0,
+    calibrated,
   };
 }
 
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 20)}\n*… (voir /stock inventaire)*` : text);
 
-export function buildStockEmbed(guildId) {
-  const { cash, drugs, weapons, food, heist, clothes, others, calibrated } = computeStock(guildId);
+/** Stock d'un coffre, ou de tous les coffres réunis si aucun n'est précisé (et qu'il y en a plusieurs). */
+export function buildStockEmbed(guildId, coffre = null) {
+  const { cash, drugs, weapons, food, heist, clothes, others, calibrated } = computeStock(guildId, coffre);
+  const coffres = getCoffres(guildId);
+  const title = coffre && coffres.length > 1 ? `📦 Stock — ${coffre.name}`
+    : coffres.length > 1 ? `📦 Stock total (${coffres.length} coffres)` : '📦 Stock du coffre';
 
   const drugLines = drugs.filter(d => d.total > 0).map(d => {
     const detail = d.variants.length > 1 || d.variants[0].purity !== '—'
@@ -127,7 +142,7 @@ export function buildStockEmbed(guildId) {
 
   const embed = new EmbedBuilder()
     .setColor(0xf1c40f)
-    .setTitle('📦 Stock du coffre')
+    .setTitle(title)
     .setDescription(`💰 **Argent sale : ${money(cash)}**\n\n${cut(drugLines.join('\n') || '*Aucune drogue en stock.*', 1500)}`)
     .setFooter({ text: 'Mis à jour à chaque log' })
     .setTimestamp();
@@ -142,7 +157,7 @@ export function buildStockEmbed(guildId) {
     embed.addFields({ name, value: cut(list.map(x => `${fmt(x.qty)}x ${x.name}`).join('\n'), Math.max(100, Math.min(1000, room))), inline: true });
   }
   if (!calibrated) {
-    embed.addFields({ name: '​', value: '-# Calculé à partir des logs lus. Pour partir du contenu réel : `/stock inventaire`.' });
+    embed.addFields({ name: '​', value: `-# Calculé à partir des logs lus. Pour partir du contenu réel : \`/stock inventaire\`.${!coffre && coffres.length > 1 ? ' Détail par coffre : \`/stock voir coffre\`.' : ''}` });
   }
   return embed;
 }
