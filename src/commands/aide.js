@@ -101,6 +101,8 @@ const SECTIONS = [
       '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil · `/depart` — message quand un membre part',
       '`/absence guide|salon` — message explicatif / annonces des absences',
       '`/braquages guide` — message explicatif des braquages avec boutons · `/braquages paie` — salaire par type',
+      '`/logs salon|categorie|ignorer|voir` — 🕵️ logs du serveur : messages supprimés / modifiés, vocal, arrivées, bans, rôles, salons… (avec qui a fait quoi)',
+      '`/logs vocal` — qui est en vocal maintenant · historique d\'un membre ou d\'un salon vocal',
       '`/sauvegarde telecharger|restaurer` — copie de la base / restaurer une base (le bot redémarre)',
       '`/statut` — vérifier que le bot lit bien tous les logs (sécurités, erreurs)',
     ],

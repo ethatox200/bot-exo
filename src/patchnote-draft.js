@@ -78,4 +78,19 @@ export const PATCHNOTE_DRAFTS = [
     changes: '',
     fixes: '',
   },
+  {
+    id: '2026-12-24-logs-serveur',
+    title: '🕵️ Logs complets du serveur',
+    news: [
+      '🕵️ /logs salon : le bot enregistre tout ce qui se passe sur le serveur dans un salon privé',
+      '💬 Messages supprimés (avec le texte et les images) et modifiés (avant / après), et qui les a supprimés',
+      '🔊 Vocal : qui rejoint, quitte ou change de salon, avec qui, combien de temps · micro, caméra, stream',
+      '📥 Arrivées : âge du compte et invitation utilisée (qui a invité qui) · 📤 départs avec le temps passé',
+      '🛡️ Bans, expulsions, timeouts, mute vocal, rôles donnés / retirés : toujours avec le nom de qui l\'a fait',
+      '📁 Salons, 🎭 rôles, permissions, emojis, webhooks, bots ajoutés, invitations : tout est suivi',
+      '🔎 /logs vocal : qui est en vocal maintenant, et l\'historique d\'un membre ou d\'un salon vocal',
+    ].join('\n'),
+    changes: '⚙️ /logs categorie : envoyer une catégorie dans son propre salon ou la couper · /logs ignorer : ne pas suivre un salon',
+    fixes: '',
+  },
 ];

@@ -123,6 +123,7 @@ const DEFAULTS = {
   goals: {},                // objectifs hebdo : { sales, money }
   welcome: { channelId: null }, // { channelId, text, image }
   goodbye: { channelId: null }, // 👋 départs : { channelId, text, image } (/depart)
+  server_logs: null,        // 🕵️ logs du serveur (/logs) : { channelId, channels: { categorie: salon }, disabled: [], ignored: [] }
   weapons: null,            // suivi des armes : { words, alert_qty, alert_minutes }
   antiraid: null,           // voir ANTIRAID_DEFAULTS (antiraid.js)
   join_roles: [],          // rôles donnés automatiquement à l'arrivée sur le serveur

@@ -20,6 +20,7 @@ import { getAntiraid, isRaid, onMemberJoin } from './antiraid.js';
 import { handleEventInteraction, startEventScheduler } from './events.js';
 import { sendWelcome } from './commands/bienvenue.js';
 import { sendGoodbye } from './commands/depart.js';
+import { startServerLogs } from './serverlogs.js';
 import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from './commands/absence.js';
 import { handleHeistButton, refreshGuides } from './commands/braquage.js';
 import { onVoiceStateUpdate, handleVoiceInteraction, cleanupRooms } from './voice.js';
@@ -38,6 +39,8 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMembers, // arrivées sur le serveur (rôle automatique)
     GatewayIntentBits.GuildVoiceStates, // salons vocaux temporaires
+    GatewayIntentBits.GuildModeration, // 🕵️ logs du serveur : bans + journal d'audit (qui a fait quoi)
+    GatewayIntentBits.GuildInvites,    // 🕵️ logs du serveur : quelle invitation un nouveau membre a utilisée
   ],
 });
 
@@ -74,6 +77,9 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 client.on(Events.GuildCreate, registerCommands);
+
+// 🕵️ Logs du serveur (/logs) : messages, vocal, membres, modération, rôles, salons…
+startServerLogs(client);
 
 // 🛡️ Messages modifiés : on revérifie (quelqu'un qui édite pour ajouter une insulte)
 client.on(Events.MessageUpdate, async (old, message) => {
