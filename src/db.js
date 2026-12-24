@@ -122,6 +122,7 @@ const DEFAULTS = {
   absence_channel: null,  // salon où annoncer les absences
   goals: {},                // objectifs hebdo : { sales, money }
   welcome: { channelId: null }, // { channelId, text, image }
+  goodbye: { channelId: null }, // 👋 départs : { channelId, text, image } (/depart)
   weapons: null,            // suivi des armes : { words, alert_qty, alert_minutes }
   antiraid: null,           // voir ANTIRAID_DEFAULTS (antiraid.js)
   join_roles: [],          // rôles donnés automatiquement à l'arrivée sur le serveur

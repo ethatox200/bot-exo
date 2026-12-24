@@ -65,4 +65,17 @@ export const PATCHNOTE_DRAFTS = [
     ].join('\n'),
     fixes: '',
   },
+  {
+    id: '2026-12-24-departs',
+    title: '👋 Les départs du serveur annoncés',
+    news: [
+      '👋 Comme pour les arrivées, le bot peut annoncer quand un membre quitte le serveur',
+      '📍 /depart salon : choisir le salon des départs',
+      '🕒 Le message montre depuis combien de temps la personne était là et ses rôles',
+      '🔨 Il indique aussi si elle a été expulsée ou bannie, et par qui',
+      '✏️ /depart texte et /depart image pour personnaliser · /depart test pour un aperçu · /depart desactiver',
+    ].join('\n'),
+    changes: '',
+    fixes: '',
+  },
 ];

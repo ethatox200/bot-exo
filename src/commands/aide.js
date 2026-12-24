@@ -98,7 +98,7 @@ const SECTIONS = [
       '`/config coffre-ajouter|coffre-retirer` — 📦 plusieurs salons de logs (un coffre = un stock, ventes comptées partout)',
       '`/tableau` · `/stock salon` — messages auto-mis à jour',
       '`/ticket config|categorie|roles|roles-tous|recrutement-roles|panneau`',
-      '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil',
+      '`/vocal` — salons vocaux temporaires · `/bienvenue` — message d\'accueil · `/depart` — message quand un membre part',
       '`/absence guide|salon` — message explicatif / annonces des absences',
       '`/braquages guide` — message explicatif des braquages avec boutons · `/braquages paie` — salaire par type',
       '`/sauvegarde telecharger|restaurer` — copie de la base / restaurer une base (le bot redémarre)',

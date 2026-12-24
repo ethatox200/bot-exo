@@ -19,6 +19,7 @@ import { automodCheck } from './moderation.js';
 import { getAntiraid, isRaid, onMemberJoin } from './antiraid.js';
 import { handleEventInteraction, startEventScheduler } from './events.js';
 import { sendWelcome } from './commands/bienvenue.js';
+import { sendGoodbye } from './commands/depart.js';
 import { PUBLIC_SUBCOMMANDS as ABSENCE_PUBLIC, handleAbsenceInteraction } from './commands/absence.js';
 import { handleHeistButton, refreshGuides } from './commands/braquage.js';
 import { onVoiceStateUpdate, handleVoiceInteraction, cleanupRooms } from './voice.js';
@@ -89,6 +90,12 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
 });
 
 // 👤 Rôle automatique à l'arrivée
+// 👋 Départ d'un membre (quitte, expulsé ou banni) : message dans le salon choisi avec /depart salon
+client.on(Events.GuildMemberRemove, (member) => {
+  if (member.user?.bot) return;
+  sendGoodbye(member).catch(err => console.error('Départ :', err.message));
+});
+
 client.on(Events.GuildMemberAdd, async (member) => {
   if (member.user.bot) return;
   // 🚨 Anti-raid d'abord : pas de bienvenue pour les arrivées expulsées
