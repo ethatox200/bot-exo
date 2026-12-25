@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { db, getCoffres, lastEventId } from './db.js';
+import { db, getCoffres, getSettings, lastEventId } from './db.js';
 import { recordMessage } from './parser.js';
 import { scheduleDashboardUpdate } from './dashboard.js';
 import { onNewLog } from './alerts.js';
@@ -99,6 +99,7 @@ async function checkLogChannel(client, guild, coffre) {
 /**
  * 🛡️ Trois niveaux de sécurité, en plus de la lecture en direct :
  *  - toutes les 2 min : relit les 100 derniers messages
+ *  - au démarrage : relit TOUTE la semaine en cours (compteurs complets, même pour un nouveau coffre)
  *  - toutes les heures : relit TOUTES les dernières 24 h
  *  - à chaque passage : vérifie que le salon des logs est toujours lisible
  * Ne crée jamais de doublon (chaque action a un identifiant unique).
@@ -106,18 +107,23 @@ async function checkLogChannel(client, guild, coffre) {
 export function startLogWatchdog(client) {
   let ticks = 0;
   const tick = async () => {
+    const startup = ticks === 0;
     const deep = ticks++ % 30 === 0; // 30 x 2 min = 1 h (et une fois au démarrage)
     for (const guild of client.guilds.cache.values()) for (const coffre of getCoffres(guild.id)) { // 📦 chaque salon de logs
       const channel = await checkLogChannel(client, guild, coffre);
       if (!channel) continue;
       try {
-        const added = deep
+        // 🔄 Au démarrage : toute la semaine en cours (depuis la dernière clôture, 8 jours max)
+        const weekStart = Math.max(getSettings(guild.id).period_start ?? 0, Date.now() - 8 * 86_400_000);
+        const added = startup
+          ? await rescan(client, guild, channel, { since: Math.min(weekStart, Date.now() - 24 * 3_600_000), maxMessages: 30_000 })
+          : deep
           ? await rescan(client, guild, channel, { since: Date.now() - 24 * 3_600_000, maxMessages: 5000 })
           : await rescan(client, guild, channel, { maxMessages: 100 });
         if (deep) { health.deepLastRun = Date.now(); health.deepRecovered += added; } else { health.watchdogLastRun = Date.now(); health.watchdogRecovered += added; }
         if (added) {
           console.log(`🛡️ ${deep ? 'Vérification profonde' : 'Filet de sécurité'} "${guild.name}" : ${added} action(s) rattrapée(s)`);
-          logSystem(client, guild.id, `🛡️ ${deep ? 'Vérification des 24 dernières heures' : 'Filet de sécurité'} : **${added} action(s) du coffre rattrapée(s)** (ratées en direct, maintenant comptées).`, 0x3498db).catch(() => {});
+          logSystem(client, guild.id, `🛡️ ${startup ? 'Vérification de la semaine au démarrage' : deep ? 'Vérification des 24 dernières heures' : 'Filet de sécurité'} : **${added} action(s) du coffre rattrapée(s)** (ratées en direct, maintenant comptées).`, 0x3498db).catch(() => {});
         }
       } catch (err) {
         noteError('Relecture des logs', err);

@@ -95,6 +95,7 @@ export const PATCHNOTE_DRAFTS = [
       '💰 Argent sale ramené : l\'argent pris dans un coffre puis redéposé (dans le même coffre ou un autre) n\'est plus compté comme ramené',
       '➕ Seul ce qui est déposé EN PLUS de ce qui a été pris compte (pris 10, déposé 11 → 1 ramené)',
       '🔎 /joueur montre le détail : déposé, dont déjà pris dans un coffre',
+      '🔄 Au démarrage, le bot relit toute la semaine en cours dans chaque salon de logs : les compteurs sont toujours complets',
     ].join('\n'),
   },
 ];
