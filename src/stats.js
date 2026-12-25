@@ -55,6 +55,9 @@ export function computeStats(guildId, { since, until } = {}) {
     if (!players.has(name)) {
       players.set(name, {
         name, drugs: new Map(), cashIn: 0, cashOut: 0, restocks: [], moves: [], extras: [],
+        cashDeposited: 0, // tout l'argent sale déposé (y compris celui repris dans un coffre)
+        cashMoved: 0,     // déposé mais déjà pris dans un coffre avant : pas compté comme ramené
+        cashInHand: 0,    // argent sale retiré d'un coffre et pas encore redéposé
         log: [], // 📜 chaque log de drogue + comment il a été compté (/joueur logs)
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
         adjSold: 0, adjSalary: 0, adjCash: 0, adjustments: [],  // corrections manuelles (/ajuster)
@@ -92,9 +95,20 @@ export function computeStats(guildId, { since, until } = {}) {
     }
     const cat = classify(e.item);
     if (cat === 'argent') {
+      // 💰 Argent sale : ce qu'il a RETIRÉ d'un coffre (n'importe lequel) est déjà compté.
+      // S'il le redépose (même coffre ou un autre), ce n'est pas de l'argent ramené :
+      // seul le surplus déposé en plus de ce qu'il avait pris compte (pris 10, déposé 11 -> +1).
       const p = getPlayer(e.player);
-      if (e.action === 'depot') p.cashIn += e.qty;
-      else p.cashOut += e.qty;
+      if (e.action === 'depot') {
+        const fromCoffre = Math.min(p.cashInHand, e.qty);
+        p.cashInHand -= fromCoffre;
+        p.cashMoved += fromCoffre;
+        p.cashDeposited += e.qty;
+        p.cashIn += e.qty - fromCoffre;
+      } else {
+        p.cashOut += e.qty;
+        p.cashInHand += e.qty;
+      }
     } else if (cat === 'drogue') {
       drugEvents.push({ ...e, rawItem: e.item, item: drugName(e.item) });
     } else if (DRUG_LIKE.test(e.item)) {

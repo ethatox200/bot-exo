@@ -31,7 +31,7 @@ export default {
     if (!p) return interaction.reply({ content: `❌ Aucun log pour **${name}** sur ${days ? `les ${days} derniers jours` : 'la semaine'}.`, ...EPHEMERAL });
 
     const blocks = [
-      `💰 Argent sale déposé : **${money(p.cashIn)}** · retiré : ${money(p.cashOut)}\n🌿 Total vendu : **${fmt(p.totalSold)}** · 💵 Salaire : **${money(p.salary)}**${moneyCheck(p) ? `\n${moneyCheck(p)}` : ''}`,
+      `💰 Argent sale ramené : **${money(p.cashIn)}**${p.cashMoved ? ` *(déposé ${money(p.cashDeposited)} dont ${money(p.cashMoved)} déjà pris dans un coffre : pas compté)*` : ''} · retiré : ${money(p.cashOut)}\n🌿 Total vendu : **${fmt(p.totalSold)}** · 💵 Salaire : **${money(p.salary)}**${moneyCheck(p) ? `\n${moneyCheck(p)}` : ''}`,
     ];
     for (const d of p.drugs.values()) {
       blocks.push([
