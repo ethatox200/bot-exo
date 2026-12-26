@@ -89,7 +89,7 @@ export function computeStock(guildId, coffre = null) {
   const clothes = new Map();
   const others = new Map();
   for (const [item, qty] of stock) {
-    const cat = classify(item);
+    const cat = classify(item, guildId);
     if (cat === 'argent') { cash += qty; continue; }
     if (cat === 'drogue') {
       const name = drugName(item);

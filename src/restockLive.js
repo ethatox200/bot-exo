@@ -21,7 +21,7 @@ function currentSeries(guildId, ev, windowMs) {
   const drug = drugName(ev.item);
   const deposits = getEvents(guildId, ev.ts - 6 * 3_600_000, ev.ts + 1)
     .filter(e => e.action === 'depot' && e.override !== 'ignorer' && e.override !== 'normal'
-      && classify(e.item) === 'drogue' && drugName(e.item) === drug);
+      && classify(e.item, guildId) === 'drogue' && drugName(e.item) === drug);
   const cuts = getRestockCuts(guildId);
   const series = [];
   for (let i = deposits.length - 1; i >= 0; i--) {

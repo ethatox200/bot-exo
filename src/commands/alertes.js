@@ -14,6 +14,7 @@ function describe(a) {
     `• 🚨 Gros retrait : ${a.big_withdrawal ? `≥ **${fmt(a.big_withdrawal)}**` : 'désactivé'}`,
     `• 📉 Stock bas : ${a.low_stock_default != null ? `< **${fmt(a.low_stock_default)}** par drogue` : 'désactivé par défaut'}${perDrug ? ` · spécifiques : ${perDrug}` : ''}`,
     `• ⏰ Argent pas ramené : ${a.money_hours ? `après **${a.money_hours} h**` : 'désactivé'}`,
+    `• 💸 Argent sale sorti d'un coffre et pas redéposé : ${a.cash_hours ? `après **${a.cash_hours} h**${a.cash_min ? ` (à partir de **${fmt(a.cash_min)} $**)` : ''}` : 'désactivé (`/alertes argent-coffre`)'}`,
     `• 🧰 Matériel de braquage bas : ${a.heist_low_default ? `< **${a.heist_low_default}** par outil` : 'désactivé'}`,
     `• 😴 Inactivité : ${a.inactivity_days ? `aucun mouvement au coffre depuis **${a.inactivity_days} jours** (sans absence déclarée)` : 'désactivé'}`,
   ].join('\n');
@@ -45,6 +46,11 @@ export default {
       .setName('argent')
       .setDescription('Alerte si quelqu\'un prend de la drogue et ne ramène pas d\'argent sale après X heures')
       .addIntegerOption(o => o.setName('heures').setDescription('Ex : 24 (0 = désactivé)').setRequired(true).setMinValue(0).setMaxValue(168)))
+    .addSubcommand(sc => sc
+      .setName('argent-coffre')
+      .setDescription('Alerte si quelqu\'un sort de l\'argent sale d\'un coffre et ne le redépose dans aucun coffre après X h')
+      .addIntegerOption(o => o.setName('heures').setDescription('Ex : 6 (0 = désactivé)').setRequired(true).setMinValue(0).setMaxValue(168))
+      .addIntegerOption(o => o.setName('minimum').setDescription('Seulement à partir de ce montant, ex : 10000 (défaut : tout montant)').setMinValue(0)))
     .addSubcommand(sc => sc
       .setName('inactivite')
       .setDescription('Alerte si un membre ne fait aucun mouvement au coffre pendant X jours (sans absence)')
@@ -134,6 +140,12 @@ export default {
     }
     if (sub === 'argent') a.money_hours = interaction.options.getInteger('heures');
     if (sub === 'inactivite') a.inactivity_days = interaction.options.getInteger('jours');
+    if (sub === 'argent-coffre') {
+      a.cash_hours = interaction.options.getInteger('heures');
+      a.cash_min = interaction.options.getInteger('minimum') ?? a.cash_min ?? 0;
+      // Pas d'alertes sur les retraits faits avant l'activation
+      if (a.cash_hours && !current.cash_hours) a.cash_since = Date.now();
+    }
     if (sub === 'mention') a.ping_role = interaction.options.getRole('role')?.id ?? null;
 
     setSetting(gid, 'alerts', a);

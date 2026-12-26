@@ -72,6 +72,8 @@ const SECTIONS = [
       "`/stock voir|inventaire|corriger|salon` — stock du coffre (`inventaire` = tout remettre à jour d'un coup · option `coffre` si plusieurs coffres)",
       '`/armes qui-a-quoi|joueur|alerte|mots` — suivi des armes du coffre',
       '`/alertes` — stock bas, gros retraits, argent pas ramené, inactivité · `/alertes inactifs` — liste',
+      '`/alertes argent-coffre` — alerte si de l\'argent sale sorti d\'un coffre n\'est redéposé nulle part après X h',
+      '`/config drogue-ajouter|drogue-retirer` — compter un objet sans « Pure » comme drogue · `/config argent-sale` — délai pour l\'argent repris dans un coffre',
     ],
   },
   {

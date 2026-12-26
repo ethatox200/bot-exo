@@ -1,4 +1,4 @@
-import { insertEvent } from './db.js';
+import { getSettings, insertEvent } from './db.js';
 
 // Exemple : "**Jude Westwood** a retiré 2x Weed Pure À 99"
 const LOG_RE = /^\s*\**\s*(.+?)\s*\**\s+a\s+(retir[ée]e?s?|d[ée]pos[ée]e?s?)\s+([\d\s.,  ]+?)\s*[x×]\s*(.+?)\s*$/i;
@@ -76,11 +76,31 @@ export function recordMessage(message) {
   return created;
 }
 
-/** 'argent' | 'drogue' | null (ignoré). Une drogue = un item avec le mot "Pure" (ex: "Weed Pure À 99"). */
-export function classify(item) {
+// 🌿 Drogues ajoutées à la main (/config drogue-ajouter) : objets SANS « Pure » comptés comme drogue.
+// Petit cache (lu à chaque log, des milliers de fois par calcul).
+const extraCache = new Map(); // guildId -> { ts, names: Set(nom normalisé) }
+export function extraDrugs(guildId) {
+  if (!guildId) return new Set();
+  const c = extraCache.get(guildId);
+  if (c && Date.now() - c.ts < 10_000) return c.names;
+  const names = new Set((getSettings(guildId).extra_drugs ?? []).map(normalize));
+  extraCache.set(guildId, { ts: Date.now(), names });
+  return names;
+}
+export const clearExtraDrugs = (guildId) => extraCache.delete(guildId);
+
+/**
+ * 'argent' | 'drogue' | null (ignoré). Une drogue = un item avec le mot "Pure" (ex: "Weed Pure À 99"),
+ * ou un objet ajouté avec /config drogue-ajouter (si guildId est donné).
+ */
+export function classify(item, guildId = null) {
   const n = normalize(item);
   if (n.includes('argent sale')) return 'argent';
   if (/\bpure\b/.test(n)) return 'drogue';
+  if (guildId) {
+    const extra = extraDrugs(guildId);
+    if (extra.size && (extra.has(n) || extra.has(normalize(drugName(item))))) return 'drogue';
+  }
   return null;
 }
 

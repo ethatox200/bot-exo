@@ -1,5 +1,7 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
-import { coffreChoices, coffreKey, findCoffre, getCoffres, getSettings, setSetting } from '../db.js';
+import { coffreChoices, coffreKey, db, findCoffre, getCoffres, getSettings, setSetting } from '../db.js';
+import { classify, clearExtraDrugs, drugName, normalize } from '../parser.js';
+import { scheduleDashboardUpdate } from '../dashboard.js';
 import { EPHEMERAL, resolvePostChannel, time } from '../utils.js';
 import { DAYS, lastBoundary, nextBoundary } from '../weekly.js';
 
@@ -97,10 +99,37 @@ export default {
       .setDescription('Salon des récaps de fin de semaine (bilan final, classement, stock)')
       .addChannelOption(o => o.setName('salon').setDescription('Salon des récaps').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
       .addStringOption(o => o.setName('id').setDescription("…ou l'identifiant du salon")))
+    .addSubcommand(sc => sc
+      .setName('argent-sale')
+      .setDescription('Argent sale repris dans un coffre : après combien d\'heures, redéposé, il compte comme ramené')
+      .addIntegerOption(o => o.setName('heures').setDescription('Ex : 2 (0 = jamais : l\'argent repris n\'est jamais compté)').setRequired(true).setMinValue(0).setMaxValue(168)))
+    .addSubcommand(sc => sc
+      .setName('drogue-ajouter')
+      .setDescription('Compte un objet SANS « Pure » comme une drogue (ventes + salaires), ex : Pochon de weed')
+      .addStringOption(o => o.setName('nom').setDescription('Nom exact de l\'objet dans les logs').setRequired(true).setAutocomplete(true).setMaxLength(80)))
+    .addSubcommand(sc => sc
+      .setName('drogue-retirer')
+      .setDescription('Ne compte plus un objet ajouté avec /config drogue-ajouter')
+      .addStringOption(o => o.setName('nom').setDescription('Objet à retirer').setRequired(true).setAutocomplete(true)))
     .addSubcommand(sc => sc.setName('voir').setDescription('Affiche la configuration actuelle')),
 
   async autocomplete(interaction) {
     const focused = interaction.options.getFocused(true);
+    const sub = interaction.options.getSubcommand();
+    if (focused.name === 'nom' && sub === 'drogue-retirer') {
+      const q = normalize(focused.value);
+      return interaction.respond((getSettings(interaction.guildId).extra_drugs ?? [])
+        .filter(n => normalize(n).includes(q)).slice(0, 25).map(n => ({ name: n, value: n })));
+    }
+    if (focused.name === 'nom' && sub === 'drogue-ajouter') {
+      // Objets vus dans les logs ces 30 derniers jours et pas encore comptés comme drogue
+      const q = normalize(focused.value);
+      const rows = db.prepare('SELECT DISTINCT item FROM events WHERE guild_id = ? AND ts >= ?').all(interaction.guildId, Date.now() - 30 * 86_400_000);
+      const names = [...new Set(rows.map(r => drugName(r.item)))]
+        .filter(n => !classify(n, interaction.guildId) && normalize(n).includes(q))
+        .sort((a, b) => a.localeCompare(b, 'fr'));
+      return interaction.respond(names.slice(0, 25).map(n => ({ name: n.slice(0, 100), value: n.slice(0, 100) })));
+    }
     if (focused.name !== 'coffre') return interaction.respond([]);
     return interaction.respond(coffreChoices(interaction.guildId, focused.value, { extraOnly: true }));
   },
@@ -214,6 +243,46 @@ export default {
       setSetting(gid, 'salary_per_unit', interaction.options.getInteger('montant'));
     }
 
+    // ⏱️ Limite de temps sur l'argent sale repris dans un coffre
+    if (sub === 'argent-sale') {
+      const h = interaction.options.getInteger('heures');
+      setSetting(gid, 'cash_hold_hours', h);
+      scheduleDashboardUpdate(interaction.client, gid);
+      return interaction.reply({
+        content: h
+          ? `✅ L'argent sale **repris dans un coffre** puis redéposé **moins de ${h} h après** n'est pas compté comme ramené.\nRedéposé **plus de ${h} h après**, il compte comme argent ramené.\n-# Recalculé tout de suite pour toute la semaine.`
+          : '✅ L\'argent sale repris dans un coffre n\'est **jamais** compté comme ramené quand il est redéposé (même des jours après).',
+        ...EPHEMERAL,
+      });
+    }
+
+    // 🌿 Objets sans « Pure » comptés comme drogue
+    if (sub === 'drogue-ajouter' || sub === 'drogue-retirer') {
+      const nom = drugName(interaction.options.getString('nom').trim());
+      const list = getSettings(gid).extra_drugs ?? [];
+      const exists = list.find(n => normalize(n) === normalize(nom));
+      if (sub === 'drogue-ajouter') {
+        if (classify(nom) === 'drogue') return interaction.reply({ content: `ℹ️ **${nom}** contient « Pure » : c'est déjà compté comme drogue.`, ...EPHEMERAL });
+        if (classify(nom) === 'argent') return interaction.reply({ content: '❌ L\'argent sale ne peut pas être une drogue.', ...EPHEMERAL });
+        if (exists) return interaction.reply({ content: `ℹ️ **${exists}** est déjà compté comme drogue.`, ...EPHEMERAL });
+        if (list.length >= 30) return interaction.reply({ content: '❌ 30 objets maximum.', ...EPHEMERAL });
+        setSetting(gid, 'extra_drugs', [...list, nom]);
+      } else {
+        if (!exists) return interaction.reply({ content: `❌ **${nom}** n'est pas dans la liste.`, ...EPHEMERAL });
+        setSetting(gid, 'extra_drugs', list.filter(n => n !== exists));
+      }
+      clearExtraDrugs(gid);
+      scheduleDashboardUpdate(interaction.client, gid);
+      const now = getSettings(gid).extra_drugs;
+      return interaction.reply({
+        content: (sub === 'drogue-ajouter'
+          ? `✅ **${nom}** est maintenant compté comme une drogue : retraits = pris pour vendre, dépôts = invendus, salaire par unité vendue.\n-# Recalculé tout de suite pour toute la semaine. Pense à donner son prix avec \`/prix\` si tu veux la vérification de l'argent.`
+          : `✅ **${exists}** n'est plus compté comme drogue.`)
+          + `\n\n🌿 Drogues sans « Pure » : ${now.length ? now.map(n => `**${n}**`).join(', ') : 'aucune'}`,
+        ...EPHEMERAL,
+      });
+    }
+
     if (sub === 'seuils') {
       const map = { max_par_personne: 'max_carry', seuil_reappro: 'restock_threshold', seuil_global: 'restock_global_threshold', fenetre_minutes: 'restock_window_min' };
       let changed = 0;
@@ -244,7 +313,8 @@ export default {
           : '❌ désactivée'}`,
         `• Stock auto : ${s.stock_message ? `<#${s.stock_message.channelId}>` : 'dans le tableau (`/stock salon` pour un salon dédié)'}`,
         `• Tableau auto : ${s.dashboard ? `<#${s.dashboard.channelId}>` : '❌ aucun (`/tableau`)'}`,
-        `• Drogues suivies : tous les items « … Pure » (pureté ignorée)`,
+        `• Drogues suivies : tous les items « … Pure » (pureté ignorée)${s.extra_drugs?.length ? ` + ${s.extra_drugs.map(n => `**${n}**`).join(', ')}` : ''}`,
+        `• Argent sale repris dans un coffre puis redéposé : ${s.cash_hold_hours ? `pas compté s'il est redéposé dans les **${s.cash_hold_hours} h**, compté ensuite` : 'jamais compté comme ramené'} (\`/config argent-sale\`)`,
         `• Période en cours depuis : ${s.period_start ? time(s.period_start) : 'le début'}`,
       ].join('\n'),
       ...EPHEMERAL,

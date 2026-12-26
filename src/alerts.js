@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { getHeists } from './heists.js';
-import { getEvents, getLinks, getSettings, setSetting } from './db.js';
+import { getCoffres, getEvents, getLinks, getSettings, setSetting } from './db.js';
 import { classify, drugName } from './parser.js';
 import { computeStock } from './stock.js';
 import { fmt, money, time } from './utils.js';
@@ -19,6 +19,8 @@ export const ALERT_DEFAULTS = {
   money_hours: 24,          // prise de drogue sans argent sale ramené après X h (0 = désactivé)
   inactivity_days: 4,       // aucun mouvement au coffre depuis X jours sans absence déclarée (0 = désactivé)
   heist_low_default: 0,     // matériel de braquage < X = alerte (0 = désactivé, demandé par l'utilisateur)
+  cash_hours: 0,            // 💸 argent sale sorti d'un coffre et pas redéposé après X h = alerte (0 = désactivé)
+  cash_min: 0,              // … seulement à partir de ce montant
 };
 
 export function getAlertConfig(guildId) {
@@ -46,7 +48,7 @@ export { sendAlert };
 export async function onNewLog(client, guildId, ev) {
   const a = getAlertConfig(guildId);
   if (!a || ev.ts < a.since) return; // pas d'alertes sur l'historique importé
-  const cat = classify(ev.item);
+  const cat = classify(ev.item, guildId);
   if (!cat) {
     // 🧪 Beaucoup de drogue brute = réappro prévue (alerte seulement)
     await trackRawPrep(client, guildId, ev).catch(err => console.error('Réappro prévue :', err.message));
@@ -168,7 +170,7 @@ async function checkMoney(client, guildId) {
   const lastCash = new Map();
   for (const e of getEvents(guildId, Math.max(a.since, now - 7 * 86_400_000))) {
     if (e.override === 'ignorer') continue;
-    const cat = classify(e.item);
+    const cat = classify(e.item, guildId);
     if (cat === 'drogue' && e.action === 'retrait' && e.override !== 'appro' && e.qty < s.restock_threshold) {
       lastTake.set(e.player, e);
     } else if (cat === 'argent' && e.action === 'depot') {
@@ -210,6 +212,61 @@ async function checkMoney(client, guildId) {
   if (changed) setSetting(guildId, 'alerts_money_done', [...done].slice(-500));
 }
 
+/**
+ * 💸 Argent sale sorti d'un coffre (n'importe lequel) et pas redéposé (dans aucun coffre) après X h.
+ * Les dépôts remboursent d'abord les retraits les plus anciens.
+ */
+async function checkCashTaken(client, guildId) {
+  const a = getAlertConfig(guildId);
+  if (!a?.cash_hours) return;
+  const now = Date.now();
+  const cutoff = now - a.cash_hours * 3_600_000;
+  const since = Math.max(a.cash_since ?? now, now - 7 * 86_400_000); // jamais sur l'historique d'avant l'activation
+
+  const lots = new Map(); // joueur -> [{ e, left }]
+  for (const e of getEvents(guildId, since)) {
+    if (e.override === 'ignorer' || classify(e.item, guildId) !== 'argent') continue;
+    if (!lots.has(e.player)) lots.set(e.player, []);
+    const list = lots.get(e.player);
+    if (e.action === 'retrait') { list.push({ e, left: e.qty }); continue; }
+    let qty = e.qty;
+    while (qty > 0 && list.length) {
+      const n = Math.min(list[0].left, qty);
+      list[0].left -= n; qty -= n;
+      if (!list[0].left) list.shift();
+    }
+  }
+
+  const s = getSettings(guildId);
+  const links = getLinks(guildId);
+  const coffres = getCoffres(guildId);
+  const coffreName = (id) => coffres.length > 1 ? (coffres.find(c => c.id === id) ?? coffres[0])?.name : null;
+  const absent = (name, ts) => {
+    const uid = links.get(name.toLowerCase());
+    return !!uid && (isAbsent(guildId, uid, ts) || isAbsent(guildId, uid, now));
+  };
+  const done = new Set(s.alerts_money_done);
+  let changed = false;
+  for (const [player, list] of lots) {
+    for (const { e, left } of list) {
+      const key = `cash:${e.message_id}`;
+      if (e.ts > cutoff || left < (a.cash_min || 1) || done.has(key) || absent(player, e.ts)) continue;
+      done.add(key);
+      changed = true;
+      const where = coffreName(e.channel_id);
+      await sendAlert(client, guildId, new EmbedBuilder()
+        .setColor(0xe67e22)
+        .setTitle('💸 Argent sale pas redéposé')
+        .setDescription([
+          `${playerLabel(player, links)} a sorti **${money(e.qty)}** d'argent sale${where ? ` du coffre **${where}**` : ' du coffre'} ${time(e.ts, 'R')}.`,
+          `**${money(left)}** n'ont été redéposés dans **aucun coffre** depuis.`,
+          '-# Si c\'était pour payer quelque chose (salaires, achat…), tu peux ignorer cette alerte.',
+        ].join('\n')));
+    }
+  }
+  if (changed) setSetting(guildId, 'alerts_money_done', [...done].slice(-500));
+}
+
 /** Joueur fictif pour /alertes test : 35 Weed 99 + 15 Weed 50 vendus, 2 000 $ ramenés. */
 export function testPlayer() {
   return {
@@ -239,7 +296,7 @@ export function findInactive(guildId, days) {
   const now = Date.now();
   const last = new Map();
   for (const e of getEvents(guildId, now - 30 * 86_400_000)) {
-    if (classify(e.item)) last.set(e.player, Math.max(last.get(e.player) ?? 0, e.ts));
+    if (classify(e.item, guildId)) last.set(e.player, Math.max(last.get(e.player) ?? 0, e.ts));
   }
   const links = getLinks(guildId);
   // Un braquage déclaré (ATM, go fast…) compte aussi comme activité
@@ -315,6 +372,7 @@ export function startAlertScheduler(client) {
   const tick = () => {
     for (const guildId of client.guilds.cache.keys()) {
       checkMoney(client, guildId).catch(err => console.error('Alerte argent :', err.message));
+      checkCashTaken(client, guildId).catch(err => console.error('Alerte argent coffre :', err.message));
       checkRestockNotices(client, guildId).catch(err => console.error('Résumé réappro :', err.message));
       if (ticks % 12 === 0) checkInactivity(client, guildId).catch(err => console.error('Alerte inactivité :', err.message)); // 1x / heure
     }

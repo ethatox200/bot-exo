@@ -98,4 +98,15 @@ export const PATCHNOTE_DRAFTS = [
       '🔄 Au démarrage, le bot relit toute la semaine en cours dans chaque salon de logs : les compteurs sont toujours complets',
     ].join('\n'),
   },
+  {
+    id: '2026-12-26-argent-drogues',
+    title: '💸 Argent sale surveillé et nouvelles drogues',
+    news: [
+      '💸 /alertes argent-coffre : alerte quand quelqu\'un sort de l\'argent sale d\'un coffre et ne le redépose dans aucun coffre après X h (avec un montant minimum)',
+      '🌿 /config drogue-ajouter : compter un objet sans « Pure » comme une drogue (ventes et salaires), /config drogue-retirer pour l\'enlever',
+      '⏱️ /config argent-sale : l\'argent repris dans un coffre puis redéposé longtemps après (plus de X h) compte comme ramené',
+    ].join('\n'),
+    changes: '🔁 Les deux réglages recalculent tout de suite toute la semaine',
+    fixes: '',
+  },
 ];

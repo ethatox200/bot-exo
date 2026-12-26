@@ -42,7 +42,7 @@ export function getModeState(guildId, now = Date.now()) {
   const liveNames = new Set(live.flatMap(st => [...st.byPlayer.keys()].map(p => `${p.toLowerCase()}|${st.drug}`)));
   if (windows.length) {
     for (const e of getEvents(guildId, Math.min(...windows.map(w => w.start)), now + 1)) {
-      if (e.action !== 'depot' || e.override === 'ignorer' || classify(e.item) !== 'drogue') continue;
+      if (e.action !== 'depot' || e.override === 'ignorer' || classify(e.item, guildId) !== 'drogue') continue;
       if (liveNames.has(`${e.player.toLowerCase()}|${drugName(e.item)}`)) continue; // déjà compté via la réappro en direct
       const w = windows.find(x => e.ts >= x.start && (!x.player || x.player.toLowerCase() === e.player.toLowerCase()));
       if (w) addRestocker(e.player, e.qty, drugName(e.item), w.start);
@@ -57,7 +57,7 @@ export function getModeState(guildId, now = Date.now()) {
     || live.some(st => st.drug === drugName(e.item) && e.ts >= st.firstTs && st.byPlayer.has(e.player));
   const held = new Map(); // joueur -> Map(drogue -> { qty, lastTake })
   for (const e of getEvents(guildId, now - hours * 3_600_000, now + 1)) {
-    if (e.override === 'ignorer' || classify(e.item) !== 'drogue') continue;
+    if (e.override === 'ignorer' || classify(e.item, guildId) !== 'drogue') continue;
     const drug = drugName(e.item);
     if (!held.has(e.player)) held.set(e.player, new Map());
     const m = held.get(e.player);
@@ -96,7 +96,7 @@ function roster(guildId, now, guild) {
   const hidden = new Set((s.hidden_players ?? []).map(n => n.toLowerCase()));
   const names = new Map(); // nom en minuscules -> nom
   for (const e of getEvents(guildId, now - 14 * 86_400_000, now + 1)) {
-    if (classify(e.item)) names.set(e.player.toLowerCase(), e.player);
+    if (classify(e.item, guildId)) names.set(e.player.toLowerCase(), e.player);
   }
   const unlinked = [];
   if (guild) {

@@ -19,13 +19,13 @@ const pureBase = (pureName) => normalize(pureName).replace(/\bpure\b/, '').repla
 /** Bases connues : drogues du groupe + celles des drogues Pure vues dans les logs. */
 function knownBases(events) {
   const set = new Set(['cocaine', 'weed', 'sporex', 'venia', 'bmagic', 'mexicana']);
-  for (const e of events) if (classify(e.item) === 'drogue') set.add(pureBase(drugName(e.item)));
+  for (const e of events) if (classify(e.item, e.guild_id) === 'drogue') set.add(pureBase(drugName(e.item)));
   return [...set].filter(Boolean);
 }
 
 /** Mot de base de la drogue dont cet objet brut est la matière (ex : « Cocaïne » → cocaine), sinon null. */
-function rawBaseOf(item, bases) {
-  if (classify(item)) return null; // déjà Pure, ou argent sale
+function rawBaseOf(item, bases, guildId = null) {
+  if (classify(item, guildId)) return null; // déjà Pure, ou argent sale
   const words = normalize(item).split(/[^a-z0-9]+/);
   return bases.find(b => words.includes(b)) ?? null;
 }
@@ -45,12 +45,12 @@ export async function trackRawPrep(client, guildId, ev) {
   const threshold = s.restock_global_threshold || s.restock_threshold;
   if (!threshold) return;
   const events = getEvents(guildId, ev.ts - 6 * 3_600_000, ev.ts + 1);
-  const base = rawBaseOf(ev.item, knownBases(events));
+  const base = rawBaseOf(ev.item, knownBases(events), guildId);
   if (!base) return;
 
   // Série de mouvements de cette brute qui se termine par ce log (pauses ≤ fenêtre)
   const windowMs = s.restock_window_min * 60_000;
-  const moves = events.filter(e => e.override !== 'ignorer' && rawBaseOf(e.item, [base]) === base);
+  const moves = events.filter(e => e.override !== 'ignorer' && rawBaseOf(e.item, [base], guildId) === base);
   const series = [];
   for (let i = moves.length - 1; i >= 0; i--) {
     if (series.length && series[0].ts - moves[i].ts > windowMs) break;

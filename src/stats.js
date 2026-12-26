@@ -16,7 +16,7 @@ const purityOf = (rawItem) => rawItem.match(/(\d+)\s*%?\s*$/)?.[1] ?? '?';
 function buildCarry(events, s) {
   const carry = new Map();
   for (const e of events) {
-    if (e.override === 'ignorer' || e.override === 'appro' || classify(e.item) !== 'drogue') continue;
+    if (e.override === 'ignorer' || e.override === 'appro' || classify(e.item, e.guild_id) !== 'drogue') continue;
     const key = `${e.player}|${drugName(e.item)}`;
     if (!carry.has(key)) carry.set(key, new Map());
     const m = carry.get(key);
@@ -48,6 +48,7 @@ export function computeStats(guildId, { since, until } = {}) {
   const start = since ?? s.period_start;
   const events = getEvents(guildId, start, until);
   const windowMs = s.restock_window_min * 60_000;
+  const holdMs = (s.cash_hold_hours ?? 0) * 3_600_000;
   const prices = getPrices(guildId);
 
   const players = new Map();
@@ -58,6 +59,8 @@ export function computeStats(guildId, { since, until } = {}) {
         cashDeposited: 0, // tout l'argent sale déposé (y compris celui repris dans un coffre)
         cashMoved: 0,     // déposé mais déjà pris dans un coffre avant : pas compté comme ramené
         cashInHand: 0,    // argent sale retiré d'un coffre et pas encore redéposé
+        cashLots: [],     // ces retraits : [{ ts, qty }] (pour la limite /config argent-sale)
+        cashExpired: 0,   // repris il y a trop longtemps : redéposé, il compte comme ramené
         log: [], // 📜 chaque log de drogue + comment il a été compté (/joueur logs)
         heistMoney: 0, heistPay: 0, heistCount: 0, // braquages déclarés (/atm, /superette, /cambriolage)
         adjSold: 0, adjSalary: 0, adjCash: 0, adjustments: [],  // corrections manuelles (/ajuster)
@@ -90,17 +93,34 @@ export function computeStats(guildId, { since, until } = {}) {
   const otherLogs = []; // objets qui ressemblent à de la drogue mais ne sont pas « Pure »
   for (const e of events) {
     if (e.override === 'ignorer') {
-      if (classify(e.item) === 'drogue') trace(e, '🚫 ignoré (/corriger)');
+      if (classify(e.item, guildId) === 'drogue') trace(e, '🚫 ignoré (/corriger)');
       continue;
     }
-    const cat = classify(e.item);
+    const cat = classify(e.item, guildId);
     if (cat === 'argent') {
       // 💰 Argent sale : ce qu'il a RETIRÉ d'un coffre (n'importe lequel) est déjà compté.
       // S'il le redépose (même coffre ou un autre), ce n'est pas de l'argent ramené :
       // seul le surplus déposé en plus de ce qu'il avait pris compte (pris 10, déposé 11 -> +1).
+      // ⏱️ /config argent-sale heures:X : l'argent repris il y a plus de X h n'est plus "en main"
+      // (redéposé si tard, il compte comme ramené). 0 = pas de limite.
       const p = getPlayer(e.player);
       if (e.action === 'depot') {
+        if (holdMs) {
+          while (p.cashLots.length && p.cashLots[0].ts < e.ts - holdMs) {
+            const lot = p.cashLots.shift();
+            p.cashInHand -= lot.qty;
+            p.cashExpired += lot.qty;
+          }
+        }
         const fromCoffre = Math.min(p.cashInHand, e.qty);
+        // Consomme les retraits du plus ancien au plus récent
+        let left = fromCoffre;
+        while (left > 0 && p.cashLots.length) {
+          const lot = p.cashLots[0];
+          const n = Math.min(lot.qty, left);
+          lot.qty -= n; left -= n;
+          if (!lot.qty) p.cashLots.shift();
+        }
         p.cashInHand -= fromCoffre;
         p.cashMoved += fromCoffre;
         p.cashDeposited += e.qty;
@@ -108,12 +128,13 @@ export function computeStats(guildId, { since, until } = {}) {
       } else {
         p.cashOut += e.qty;
         p.cashInHand += e.qty;
+        p.cashLots.push({ ts: e.ts, qty: e.qty });
       }
     } else if (cat === 'drogue') {
       drugEvents.push({ ...e, rawItem: e.item, item: drugName(e.item) });
     } else if (DRUG_LIKE.test(e.item)) {
       // Ressemble à de la drogue mais sans « Pure » : pas vendable, donc pas compté (visible dans /joueur logs)
-      otherLogs.push({ player: e.player, ts: e.ts, action: e.action, qty: e.qty, item: e.item, id: e.message_id, status: '⚪ pas compté : pas de « Pure » dans le nom (pas une drogue vendable)' });
+      otherLogs.push({ player: e.player, ts: e.ts, action: e.action, qty: e.qty, item: e.item, id: e.message_id, status: '⚪ pas compté : pas de « Pure » dans le nom (pas une drogue vendable · `/config drogue-ajouter` pour la compter)' });
     }
   }
 

@@ -31,7 +31,7 @@ export default {
     if (!p) return interaction.reply({ content: `❌ Aucun log pour **${name}** sur ${days ? `les ${days} derniers jours` : 'la semaine'}.`, ...EPHEMERAL });
 
     const blocks = [
-      `💰 Argent sale ramené : **${money(p.cashIn)}**${p.cashMoved ? ` *(déposé ${money(p.cashDeposited)} dont ${money(p.cashMoved)} déjà pris dans un coffre : pas compté)*` : ''} · retiré : ${money(p.cashOut)}\n🌿 Total vendu : **${fmt(p.totalSold)}** · 💵 Salaire : **${money(p.salary)}**${moneyCheck(p) ? `\n${moneyCheck(p)}` : ''}`,
+      `💰 Argent sale ramené : **${money(p.cashIn)}**${p.cashMoved ? ` *(déposé ${money(p.cashDeposited)} dont ${money(p.cashMoved)} déjà pris dans un coffre : pas compté)*` : ''} · retiré : ${money(p.cashOut)}${p.cashExpired ? `\n-# ⏱️ ${money(p.cashExpired)} repris dans un coffre il y a trop longtemps (/config argent-sale) : redéposé, il compte comme ramené` : ''}\n🌿 Total vendu : **${fmt(p.totalSold)}** · 💵 Salaire : **${money(p.salary)}**${moneyCheck(p) ? `\n${moneyCheck(p)}` : ''}`,
     ];
     for (const d of p.drugs.values()) {
       blocks.push([
@@ -76,7 +76,7 @@ function logBlocks(guildId, p, mode, since) {
   const start = since ?? getSettings(guildId).period_start;
   const events = getEvents(guildId, start)
     .filter(e => e.player.toLowerCase() === p.name.toLowerCase())
-    .filter(e => mode === 'tout' || classify(e.item) === mode)
+    .filter(e => mode === 'tout' || classify(e.item, guildId) === mode)
     .sort((a, b) => a.ts - b.ts);
   if (!events.length) return ['**📜 Logs** : aucun.'];
 
@@ -91,7 +91,7 @@ function logBlocks(guildId, p, mode, since) {
   for (const e of events) {
     const d = DAY.format(e.ts);
     if (d !== day) { flush(); day = d; }
-    const icon = ICON[classify(e.item)] ?? '📦';
+    const icon = ICON[classify(e.item, guildId)] ?? '📦';
     const verb = e.action === 'retrait' ? '📤 a pris' : '📥 a déposé';
     const st = status.get(e.message_id);
     lines.push(`\`${HOUR.format(e.ts)}\` ${verb} **${fmt(e.qty)}x** ${icon} ${e.rawItem ?? e.item}${e.override === 'ignorer' ? ' · 🚫 ignoré' : ''}${st ? `\n-# └ ${st}` : ''}`);

@@ -110,6 +110,8 @@ const DEFAULTS = {
   recap_channel: null,      // salon des récaps de fin de semaine (/config recap)
   weekly: { enabled: true, day: 1, hour: 0 }, // clôture auto : jour (0=dimanche, 1=lundi...) + heure (heure du PC)
   weekly_last_close: null,  // dernière clôture auto effectuée (timestamp)
+  extra_drugs: [],          // 🌿 objets SANS « Pure » comptés comme drogue (/config drogue-ajouter)
+  cash_hold_hours: 0,       // ⏱️ argent sale repris il y a plus de X h puis redéposé = compté ramené (0 = jamais)
   money_check_percent: 50,  // ⚠️ si argent ramené < X % du minimum possible des ventes (0 = désactivé)
   periods: [],              // semaines clôturées : [{ start, end }]
   alerts: null,             // { channelId, since, big_withdrawal, low_stock_default, low_stock: {drogue: seuil}, money_hours }
